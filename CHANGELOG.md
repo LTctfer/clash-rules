@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## 2026-11-25 — 新增反重力遥测掐断规则
+
+- 规则表最前面新增两条 AND 规则：仅拦 Antigravity 的 `language_server.exe` 与 `agy.exe` 两个进程访问 `play.googleapis.com`（遥测上报），REJECT；其他应用访问该域名不受影响
+- 用户给的原始写法 DOMAIN 带 `http://` 前缀，已去掉——DOMAIN 只匹配主机名，带前缀永远命中不了
+- override.js（APP_AD_RULES 头部）与 override.yaml（prepend-rules 头部）已同步；node 实跑 main() 验证两条规则确为规则表第 1、2 条
+
 ## 2026-11-19 — 仓库建立，广告拦截细化
 
 以用户在用的 JS 覆写脚本为基线建仓，本版改动：

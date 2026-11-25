@@ -74,6 +74,11 @@ var AD_WHITELIST_DOMAINS = []
 // 应用专项拦截规则：排在所有规则最前面（在 cn 直连规则之前，否则会被直连先放行）
 // 新增某个 App 的专项拦截时往这个数组里加，格式与 RULES 相同
 var APP_AD_RULES = [
+  // 反重力（Antigravity）遥测掐断：仅拦其两个进程（language_server.exe / agy.exe）访问
+  // play.googleapis.com 的遥测上报，其他应用访问该域名不受影响，正常对话与写代码不受影响
+  // 注意：DOMAIN 只写主机名，不带 http:// 前缀（带前缀永远匹配不上）
+  'AND,((DOMAIN,play.googleapis.com),(PROCESS-NAME,language_server.exe)),REJECT',
+  'AND,((DOMAIN,play.googleapis.com),(PROCESS-NAME,agy.exe)),REJECT',
   // 红果短剧（com.phoenix.read）：广告走字节穿山甲 SDK，仅对该 App 生效，不误伤其他应用
   //   pangolin 关键词   → 覆盖 pangolin-sdk-toutiao / pangolin-dsp-toutiao 全家族（开屏、插播广告下发）
   //   pglstatp-toutiao  → 穿山甲广告素材 CDN

@@ -389,6 +389,10 @@ rule-providers:
     path: ./ruleset/anti_ad.yaml
 
 prepend-rules:
+  # 反重力（Antigravity）遥测掐断：仅拦其两个进程访问 play.googleapis.com 的遥测上报
+  # DOMAIN 只写主机名，不带 http:// 前缀（带前缀永远匹配不上）
+  - 'AND,((DOMAIN,play.googleapis.com),(PROCESS-NAME,language_server.exe)),REJECT'
+  - 'AND,((DOMAIN,play.googleapis.com),(PROCESS-NAME,agy.exe)),REJECT'
   # 红果短剧（com.phoenix.read）穿山甲广告专项拦截，仅对该 App 生效
   # 拦截后「看广告得金币 / 解锁集数」会加载失败；不要整域拦 snssdk / zijieapi / fqnovel，正片会一起死
   - 'AND,((PROCESS-NAME,com.phoenix.read),(OR,((DOMAIN-KEYWORD,pangolin),(DOMAIN-SUFFIX,pglstatp-toutiao.com),(DOMAIN-SUFFIX,pglstatp-toutiao-b.com),(DOMAIN-KEYWORD,-ad-sign.byteimg.com),(DOMAIN,zlink.ugsdk.cn)))),REJECT'
