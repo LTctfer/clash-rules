@@ -62,8 +62,9 @@ var REGIONS = [
 var OTHER_REGION = { name: '其他', icon: ICON_BASE + 'Global.svg' }
 
 // 垃圾节点（公告 / 到期 / 剩余流量 / 官网地址等）关键词
-// 已去掉容易误杀正常节点的词：国内（国内中转）、支持（支持GPT）、公益、选择、以下、通路、地址、@
-var FILTER_JUNK_BODY = String.raw`群|返利|循环|官网|客服|网站|网址|获取|订阅|流量|到期|机场|下次|版本|官址|过期|已用|联系|邮箱|工单|贩卖|通知|倒卖|防止|电报|频道|无法|说明|提示|访问|教程|关注|更新|作者|加入|超时|收藏|优惠|福利|邀请|好友|失联|剩余|发布|DIZTNA|登录|定时|渠道|牢记|永久|余额|阁下|本站|刷新|导航|建议|重置|过滤|⚠️|t\.me\/\+|\bexpire\b|\bhttps?:\/\/|\.com|\btraffic\b`
+// 注意避免过宽词误杀正常节点：不用裸「流量」（会杀「勿跑大流量」）、裸「群」（会杀「法罗群岛」）、
+// 裸「机场」「更新」「访问」「永久」「重置」「剩余」「国内」「支持」「公益」「选择」「以下」「通路」「地址」「@」
+var FILTER_JUNK_BODY = String.raw`交流群|电报群|TG群|QQ群|群组|进群|加群|返利|官网|客服|网站|网址|获取订阅|更新订阅|更新软件|更新客户端|订阅地址|免费订阅|温馨提示|提示类节点|剩余流量|已用流量|流量剩余|流量重置|总流量|可用流量|套餐流量|套餐到期|到期|下次重置|重置流量|重置日期|重置剩余|剩余\s*\d|官址|过期|联系|邮箱|工单|贩卖|通知|倒卖|电报|频道|无法访问|访问官网|教程|关注|作者|超时|收藏|优惠|福利|邀请|好友|失联|发布页|DIZTNA|牢记|永久官网|永久地址|永久域名|余额|阁下|本站|刷新|导航|建议每天|⚠️|t\.me\/\+|\bexpire\b|\bhttps?:\/\/|\.com\b|\btraffic\b`
 var FILTER_JUNK = '(?i)(?:' + FILTER_JUNK_BODY + ')'
 
 var ENABLE_JUNK_FILTER = true
@@ -625,6 +626,126 @@ function filterJunkProxies(config) {
   })
 }
 
+var BUILTIN_PROXIES = {
+  DIRECT: true,
+  REJECT: true,
+  'REJECT-DROP': true,
+  PASS: true,
+  COMPATIBLE: true
+}
+
+// Mihomo 中 proxies 与 proxy-groups 共用命名空间：
+// 若订阅里存在与策略组同名的节点（如节点名直接叫「韩国」），内核会直接报 duplicate name 启动失败。
+// 这里自动给冲突节点改名（如「韩国」→「韩国 [节点]」，仍能匹配对应地区正则），并同步修正 dialer-proxy 引用。
+function dedupeProxyNames(config, reservedNames) {
+  if (!Array.isArray(config.proxies)) return {}
+  var used = {}
+  var renameMap = {}
+  var i
+  for (i = 0; i < config.proxies.length; i++) {
+    var p = config.proxies[i]
+    if (!p || typeof p.name !== 'string' || !p.name) continue
+    var oldName = p.name
+    if (reservedNames[oldName] || used[oldName]) {
+      var candidate
+      var n
+      if (reservedNames[oldName]) {
+        candidate = oldName + ' [节点]'
+        n = 2
+        while (reservedNames[candidate] || used[candidate]) {
+          candidate = oldName + ' [节点' + n + ']'
+          n++
+        }
+        if (!renameMap[oldName]) renameMap[oldName] = candidate
+      } else {
+        n = 2
+        candidate = oldName + ' #' + n
+        while (reservedNames[candidate] || used[candidate]) {
+          n++
+          candidate = oldName + ' #' + n
+        }
+      }
+      p.name = candidate
+    }
+    used[p.name] = true
+  }
+  for (i = 0; i < config.proxies.length; i++) {
+    var dp = config.proxies[i] && config.proxies[i]['dialer-proxy']
+    if (dp && renameMap[dp]) config.proxies[i]['dialer-proxy'] = renameMap[dp]
+  }
+  return renameMap
+}
+
+// 链式代理兼容：若订阅里有节点通过 dialer-proxy 引用了原订阅的策略组（如「前置-机场」），
+// 自动把被引用的原策略组（及其依赖的原组）保留下来，避免替换 proxy-groups 后启动报错
+function preserveDialerGroups(proxies, origGroups, newGroups, renameMap) {
+  if (!Array.isArray(proxies) || !Array.isArray(origGroups) || origGroups.length === 0) return
+  var origByName = {}
+  var existingNames = {}
+  var validTargets = {}
+  var i
+  for (var b in BUILTIN_PROXIES) validTargets[b] = true
+  for (i = 0; i < origGroups.length; i++) {
+    if (origGroups[i] && origGroups[i].name) origByName[origGroups[i].name] = origGroups[i]
+  }
+  for (i = 0; i < proxies.length; i++) {
+    if (proxies[i] && proxies[i].name) {
+      existingNames[proxies[i].name] = true
+      validTargets[proxies[i].name] = true
+    }
+  }
+  for (i = 0; i < newGroups.length; i++) {
+    if (newGroups[i] && newGroups[i].name) {
+      existingNames[newGroups[i].name] = true
+      validTargets[newGroups[i].name] = true
+    }
+  }
+
+  var queue = []
+  var queued = {}
+  for (i = 0; i < proxies.length; i++) {
+    var dp = proxies[i] && proxies[i]['dialer-proxy']
+    if (dp && !existingNames[dp] && origByName[dp] && !queued[dp]) {
+      queue.push(dp)
+      queued[dp] = true
+    }
+  }
+
+  var preserved = []
+  while (queue.length > 0) {
+    var name = queue.shift()
+    var g = clone(origByName[name])
+    preserved.push(g)
+    validTargets[name] = true
+    if (Array.isArray(g.proxies)) {
+      for (i = 0; i < g.proxies.length; i++) {
+        var m = g.proxies[i]
+        if (m && !validTargets[m] && origByName[m] && !queued[m]) {
+          queue.push(m)
+          queued[m] = true
+        }
+      }
+    }
+  }
+
+  // 清理被保留原组中已被过滤掉的垃圾节点名，同步重命名后的节点名
+  for (i = 0; i < preserved.length; i++) {
+    var pg = preserved[i]
+    if (Array.isArray(pg.proxies)) {
+      var cleaned = []
+      for (var j = 0; j < pg.proxies.length; j++) {
+        var member = renameMap[pg.proxies[j]] || pg.proxies[j]
+        if (validTargets[member]) cleaned.push(member)
+      }
+      if (cleaned.length === 0 && !pg.use && !pg['include-all'] && !pg['include-all-proxies']) {
+        cleaned.push('手动选择')
+      }
+      pg.proxies = cleaned
+    }
+    newGroups.push(pg)
+  }
+}
+
 function mergeDirectProxies(config) {
   if (!Array.isArray(config.proxies)) config.proxies = []
   var existing = {}
@@ -654,16 +775,29 @@ function sanitizeProviders(providers) {
 
 function main(config, profileName) {
   config = config || {}
+  var origGroups = Array.isArray(config['proxy-groups']) ? config['proxy-groups'] : []
 
   applyDefaults(config, BASE_SETTINGS)
 
   filterJunkProxies(config)
 
-  mergeDirectProxies(config)
-
   sanitizeProviders(config['proxy-providers'])
 
-  config['proxy-groups'] = buildProxyGroups(Object.keys(config['proxy-providers'] || {}))
+  var newGroups = buildProxyGroups(Object.keys(config['proxy-providers'] || {}))
+
+  // 预留策略组名、内置策略名和直连伪节点名，防止订阅节点与其重名导致内核启动失败
+  var reserved = {}
+  var i
+  for (var b in BUILTIN_PROXIES) reserved[b] = true
+  for (i = 0; i < newGroups.length; i++) reserved[newGroups[i].name] = true
+  for (i = 0; i < DIRECT_PROXIES.length; i++) reserved[DIRECT_PROXIES[i].name] = true
+  var renameMap = dedupeProxyNames(config, reserved)
+
+  mergeDirectProxies(config)
+
+  preserveDialerGroups(config.proxies, origGroups, newGroups, renameMap)
+
+  config['proxy-groups'] = newGroups
 
   config['rule-providers'] = Object.assign({}, config['rule-providers'] || {}, clone(RULE_PROVIDERS))
 
