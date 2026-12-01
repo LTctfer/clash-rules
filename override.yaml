@@ -1,6 +1,6 @@
 # ============================================================
 # Mihomo YAML 覆写（规则层）— 自维护仓库 clash-rules
-# 版本：2026-11-19
+# 版本：2026-12-01
 #
 # 用途：给支持 YAML 覆写 / Merge 的客户端用（如 Clash Verge Rev 的 Merge）。
 # 本文件只包含「规则层」：全部 rule-providers + 需要抢在最前面命中的规则
@@ -172,6 +172,14 @@ rule-providers:
     url: "https://cdn.jsdmirror.com/gh/appshubcc/bett-rules@meta/geo/geoip/telegram.mrs"
     path: ./ruleset/telegram_ip.mrs
     path-in-bundle: geo/geoip/telegram.mrs
+  discord:
+    type: http
+    format: mrs
+    interval: 86400
+    behavior: domain
+    url: "https://cdn.jsdmirror.com/gh/appshubcc/bett-rules@meta/geo/geosite/discord.mrs"
+    path: ./ruleset/discord.mrs
+    path-in-bundle: geo/geosite/discord.mrs
   steam:
     type: http
     format: mrs
@@ -372,21 +380,13 @@ rule-providers:
     url: "https://cdn.jsdmirror.com/gh/binaryu/emos-proxy-rule@main/rules/emos-mihomo.mrs"
     path: ./ruleset/emos.mrs
     path-in-bundle: geo/geosite/category-emby.mrs
-  cn_additional:
+  anti_ad:
     type: http
     format: mrs
     interval: 86400
     behavior: domain
-    url: "https://static-file-global.353355.xyz/rules/cn-additional-list.mrs"
-    path: ./ruleset/cn_additional.mrs
-    path-in-bundle: geo/geosite/cn.mrs
-  anti_ad:
-    type: http
-    format: yaml
-    interval: 86400
-    behavior: domain
-    url: "https://anti-ad.net/clash.yaml"
-    path: ./ruleset/anti_ad.yaml
+    url: "https://cdn.jsdmirror.com/gh/privacy-protection-tools/anti-ad.github.io@master/docs/mihomo.mrs"
+    path: ./ruleset/anti_ad.mrs
 
 prepend-rules:
   # 反重力（Antigravity）遥测掐断：仅拦其两个进程访问 play.googleapis.com 的遥测上报

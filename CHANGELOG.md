@@ -1,5 +1,40 @@
 # CHANGELOG
 
+## 2026-12-01 — 结构精简 + DNS / 过滤 / 广告白名单优化，新增 Discord 分组
+
+**DNS**
+- `nameserver-policy` 补齐 `geolocation-cn` / `apple_cn` / `microsoft_cn` / `games_cn` / `nvidia_cn`，统一走国内加密 DNS（`https://223.5.5.5/dns-query`、`https://1.12.12.12/dns-query`）。此前只有 `cn` 走国内 DNS，其余国内规则集被海外 DoH（经代理）解析到海外 CDN，又按规则直连，绕路
+- `direct-nameserver` 同步改为国内加密 DNS；`douyin` 的 `180.184.x.x` 补 `#DIRECT`
+- 海外 DoH 由 `#手动选择` 改挂 `#自动选择`：手动选中的节点挂掉时不再连带全部海外解析失败
+- 新增 `sniffer`（HTTP/TLS/QUIC，`parse-pure-ip`，不改写目标），TUN 下纯 IP 连接也能按域名分流
+
+**节点过滤 / 分组**
+- 垃圾节点过滤（`FILTER_JUNK`）此前只作用于 `proxy-providers`，现在同时过滤订阅内联节点 `config.proxies`
+- `FILTER_JUNK` 去掉易误杀的关键词：国内、支持、公益、选择、以下、通路、地址、`@`（「国内中转-日本」「香港 01 | 支持GPT」「HK@IEPL」不再被删）
+- 直连伪节点的排除改为精确匹配 `^🇨🇳 直连 \|`（此前用「直连」会误排除机场的「香港直连-01」），并从「手动选择」中排除
+- 删除 13 个无人引用的「XX节点」url-test 组及整套 `NODE_FILTER_*`（含近 2000 字符的负向预查）；地区组统一用一套带边界的正则，新增「韩国」「其他」（其他 = 排除全部已知地区，用原生 `exclude-filter`）
+- 新增 `Discord` 分组：`discord` 规则集（bett）+ `Discord.exe` / `DiscordPTB.exe` / `DiscordCanary.exe` / `com.discord` 进程兜底（语音 UDP 直连 IP 只能靠进程识别）
+- 「漏网之鱼」可选项补齐自动选择 / 负载均衡 / 各地区
+- 测速统一 `https://www.gstatic.com/generate_204`（苹果测速页国内有 CDN，测不出真实出墙质量）；`select` 组不再携带无效的 url/interval 等测速参数
+- 图标改走 jsdmirror（Oasis 图标原先走 raw.githubusercontent.com）
+
+**规则**
+- `private_ip` 从倒数第二行前移到 `private` 之后，并加 `no-resolve`
+- 广告白名单改为 `sub-rules` + `PASS`：白名单域名命中后跳过广告拦截、继续按正常规则分流（此前硬编码走直连，海外误伤域名放行后仍打不开）；白名单为空时仍是两条普通 RULE-SET
+- 订阅自带的 `sub-rules` 一律清除（会引用已被替换的分组）
+- 删除未使用的 `cn_additional` 规则集（引用它的 QUIC 规则早已注释）
+- B 站 PCDN hosts 屏蔽补 IPv6 黑洞 `::`
+
+**性能**
+- anti-AD 由 `https://anti-ad.net/clash.yaml`（yaml，直连慢）换成官方 mihomo mrs 二进制，走 jsdmirror
+
+**验证**
+- node 实跑 `main()`：43 个分组、47 个 rule-providers、67 条规则；分组成员 / 规则目标 / RULE-SET / DNS 引用全部存在；地区正则对 26 个样例节点分类正确，垃圾节点（剩余流量 / 到期 / 官网）被删，正常节点保留
+- 用 Mihomo Meta v1.19.33 `-t` 测试生成配置（含白名单分支的 sub-rules 版本）均通过；反向测试（坏正则 / 不存在的 RULE-SET）确认 `-t` 会报错
+- `override.yaml` 的 rule-providers 段由脚本从 override.js 重新生成（+discord、-cn_additional、anti_ad 换 mrs），prepend-rules 不变
+
+**更正**：此前怀疑 `fake-ip-filter` 中的 `googlefcm` 会让 TUN 下 FCM 分流失效，查 mihomo 源码确认 fake-ip 模式对真实 IP 应答同样记录域名映射，不影响分流，保留不动
+
 ## 2026-11-25 — 新增反重力遥测掐断规则
 
 - 规则表最前面新增两条 AND 规则：仅拦 Antigravity 的 `language_server.exe` 与 `agy.exe` 两个进程访问 `play.googleapis.com`（遥测上报），REJECT；其他应用访问该域名不受影响

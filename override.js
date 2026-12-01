@@ -1,41 +1,70 @@
 // ============================================================
 // Mihomo 覆写脚本（自维护仓库 clash-rules）
-// 版本：2026-11-19
-// 本版改动（对比原始模板）：
-//   1. 新增「应用专项拦截」APP_AD_RULES：红果短剧穿山甲广告（仅对该 App 生效）
-//   2. 新增 anti-AD 规则集，与 category-ads 一起前置到 cn 直连规则之前
-//   3. 自动选择 / 负载均衡 / 国家组排除注入的「直连」伪节点，避免自动组选出直连
-//   4. 修复 NODE_FILTER_* 中写坏的量词 [A-Za-z]{2|} → [A-Za-z]{1,2}
-//   5. FCM 不再默认直连（国内直连 mtalk 不通，默认走手动选择）
-// 维护说明见仓库 README.md
+// 版本：2026-12-01
+// 本版改动（对比 2026-11-25）：
+//   1. DNS：国内规则集（geolocation-cn / apple_cn / microsoft_cn / games_cn / nvidia_cn）
+//      统一走国内加密 DNS，不再被海外 DoH 解析到海外 CDN；海外 DoH 改挂「自动选择」
+//   2. 节点过滤：垃圾节点过滤同时作用于订阅内联节点（config.proxies），关键词收窄防误杀；
+//      直连伪节点改为精确匹配，并从「手动选择」中排除
+//   3. 分组：删除 13 个无人引用的「XX节点」孤岛组和整套 NODE_FILTER_*；
+//      地区组统一一套正则，新增「韩国」「其他」；新增 Discord 分组
+//   4. 规则：private_ip 前移并加 no-resolve；广告白名单改为 sub-rules + PASS
+//      （放行后继续按正常分流走，海外误伤域名也能用）；删除未使用的 cn_additional
+//   5. 性能：anti-AD 换官方 mrs 二进制并走 jsdmirror；测速统一 generate_204；
+//      select 组不再带无效的测速参数；新增 sniffer（TUN 下纯 IP 连接也能按域名分流）
+// 维护说明见仓库 README.md，逐条记录见 CHANGELOG.md
 // ============================================================
 
-var TEST_URL = 'https://www.apple.com/library/test/success.html'
+var TEST_URL = 'https://www.gstatic.com/generate_204'
 var ICON_BASE = 'https://cdn.jsdmirror.com/gh/AIsouler/MyClash@main/Icons/svg/'
-var OASIS_ICON = 'https://raw.githubusercontent.com/Hawaiine/Oasisic-Icons/main/icons/'
+var OASIS_ICON = 'https://cdn.jsdmirror.com/gh/Hawaiine/Oasisic-Icons@main/icons/'
 var BETT_GEO = 'https://cdn.jsdmirror.com/gh/appshubcc/bett-rules@meta/geo'
 
-var FILTER_HK = String.raw`(?i)(🇭🇰|香港|(?<![A-Za-z])HKG?(?![A-Za-z])|hong\s*kong)`
-var FILTER_JP = String.raw`(?i)(🇯🇵|日本|东京|大阪|京都|(?<![A-Za-z])JPN?(?![A-Za-z])|japan)`
-var FILTER_US = String.raw`(?i)(🇺🇸|美国|纽约|洛杉矶|旧金山|芝加哥|休斯顿|迈阿密|西雅图|波士顿|华盛顿|拉斯维加斯|圣何塞|(?<![A-Za-z])USA?(?![A-Za-z])|america|united\s*states)`
-var FILTER_SG = String.raw`(?i)(🇸🇬|新加坡|狮城|(?<![A-Za-z])SGP?(?![A-Za-z])|singapore)`
-var FILTER_TW = String.raw`(?i)(🇹🇼|台湾|台北|高雄|(?<![A-Za-z])TWN?(?![A-Za-z])|taiwan)`
+// ------------------------------------------------------------
+// 地区识别：一套正则同时用于地区分组与「其他」的反向排除
+// 不含单字（港/美/台/坡/日），避免「美西中转」「台式机」之类串组
+// 英文缩写用 (?<![A-Za-z]) … (?![A-Za-z]) 卡边界，HK01 / US-02 能匹配，Plus / Russia 不会误中
+// ------------------------------------------------------------
+var REGIONS = [
+  {
+    name: '香港',
+    icon: ICON_BASE + 'HongKong.svg',
+    pattern: String.raw`🇭🇰|香港|深港|沪港|九龙|新界|(?<![A-Za-z])HKG?(?![A-Za-z])|hong\s*kong|kowloon`
+  },
+  {
+    name: '日本',
+    icon: ICON_BASE + 'Japan.svg',
+    pattern: String.raw`🇯🇵|日本|东京|大阪|京都|埼玉|(?<![A-Za-z])JPN?(?![A-Za-z])|japan|tokyo|osaka`
+  },
+  {
+    name: '美国',
+    icon: ICON_BASE + 'America.svg',
+    pattern: String.raw`🇺🇸|美国|纽约|洛杉矶|旧金山|芝加哥|休斯顿|迈阿密|西雅图|波士顿|华盛顿|拉斯维加斯|圣何塞|硅谷|达拉斯|凤凰城|(?<![A-Za-z])USA?(?![A-Za-z])|america|united\s*states`
+  },
+  {
+    name: '新加坡',
+    icon: ICON_BASE + 'Singapore.svg',
+    pattern: String.raw`🇸🇬|新加坡|狮城|(?<![A-Za-z])SGP?(?![A-Za-z])|singapore`
+  },
+  {
+    name: '台湾',
+    icon: ICON_BASE + 'Taiwan.svg',
+    pattern: String.raw`🇹🇼|台湾|臺灣|台北|新北|台中|高雄|彰化|(?<![A-Za-z])TWN?(?![A-Za-z])|taiwan|taipei`
+  },
+  {
+    name: '韩国',
+    icon: OASIS_ICON + 'Country/Korea/Korea.png',
+    pattern: String.raw`🇰🇷|韩国|韓國|首尔|春川|(?<![A-Za-z])(?:KR|KOR)(?![A-Za-z])|korea|seoul`
+  }
+]
 
-var NODE_FILTER_HK = String.raw`🇭🇰|港|\bHK(?:[-_ ]?\d+(?:[-_ ]?[A-Za-z]{1,2})?)?\b|hk|Hong Kong|HongKong|hongkong|HONG KONG|HONGKONG|深港|HKG|九龙|Kowloon|新界|沙田|荃湾|葵涌`
-var NODE_FILTER_US = String.raw`🇺🇸|美|波特兰|达拉斯|俄勒冈|凤凰城|费利蒙|硅谷|拉斯维加斯|洛杉矶|圣何塞|圣克拉拉|西雅图|芝加哥|纽约|纽纽|亚特兰大|迈阿密|华盛顿|\bUS(?:[-_ ]?\d+(?:[-_ ]?[A-Za-z]{1,2})?)?\b|United States|UnitedStates|UNITED STATES|USA|America|AMERICA|JFK|EWR|IAD|ATL|ORD|MIA|NYC|LAX|SFO|SEA|DFW|SJC`
-var NODE_FILTER_JP = String.raw`🇯🇵|日本|川日|东京|大阪|泉日|埼玉|沪日|深日|(?<!尼|-)日|\bJP(?:[-_ ]?\d+(?:[-_ ]?[A-Za-z]{1,2})?)?\b|Japan|JAPAN|JPN|NRT|HND|KIX|TYO|OSA|关西|Kansai|KANSAI`
-var NODE_FILTER_SG = String.raw`🇸🇬|新加坡|坡|狮城|\bSG(?:[-_ ]?\d+(?:[-_ ]?[A-Za-z]{1,2})?)?\b|Singapore|SINGAPORE|SIN`
-var NODE_FILTER_TW = String.raw`🇹🇼|🇼🇸|台|新北|彰化|\bTW(?:[-_ ]?\d+(?:[-_ ]?[A-Za-z]{1,2})?)?\b|Taiwan|TAIWAN|TWN|TPE|ROC`
-var NODE_FILTER_KR = String.raw`🇰🇷|\bKR(?:[-_ ]?\d+(?:[-_ ]?[A-Za-z]{1,2})?)?\b|Korea|KOREA|KOR|首尔|韩|韓|春川|Chuncheon|ICN`
-var NODE_FILTER_CA = String.raw`🇨🇦|加拿大|\bCA(?:[-_ ]?\d+(?:[-_ ]?[A-Za-z]{1,2})?)?\b|Canada|CANADA|CAN|渥太华|温哥华|卡尔加里|蒙特利尔|Montreal|YVR|YYZ|YUL`
-var NODE_FILTER_UK = String.raw`🇬🇧|英国|Britain|United Kingdom|UNITED KINGDOM|England|伦敦|曼彻斯特|Manchester|\bUK(?:[-_ ]?\d+(?:[-_ ]?[A-Za-z]{1,2})?)?\b|GBR|LHR|MAN`
-var NODE_FILTER_FR = String.raw`🇫🇷|法国|\bFR(?:[-_ ]?\d+(?:[-_ ]?[A-Za-z]{1,2})?)?\b|France|FRANCE|FRA|巴黎|马赛|Marseille|CDG|MRS`
-var NODE_FILTER_DE = String.raw`🇩🇪|德国|Germany|GERMANY|\bDE(?:[-_ ]?\d+(?:[-_ ]?[A-Za-z]{1,2})?)?\b|DEU|柏林|法兰克福|慕尼黑|Munich|MUC`
-var NODE_FILTER_NL = String.raw`🇳🇱|荷兰|Netherlands|NETHERLANDS|\bNL(?:[-_ ]?\d+(?:[-_ ]?[A-Za-z]{1,2})?)?\b|NLD|阿姆斯特丹|AMS`
-var NODE_FILTER_TR = String.raw`🇹🇷|土耳其|Turkey|TURKEY|Türkiye|\bTR(?:[-_ ]?\d+(?:[-_ ]?[A-Za-z]{1,2})?)?\b|TUR|IST|ANK`
-var NODE_FILTER_OTHER = String.raw`(^(?!.*(港|\bHK(?:[-_ ]?\d+(?:[-_ ]?[A-Za-z]{1,2})?)?\b|hk|Hong Kong|HongKong|hongkong|HONG KONG|HONGKONG|深港|HKG|🇭🇰|九龙|Kowloon|新界|沙田|荃湾|葵涌|美|波特兰|达拉斯|俄勒冈|凤凰城|费利蒙|硅谷|拉斯维加斯|洛杉矶|圣何塞|圣克拉拉|西雅图|芝加哥|纽约|纽纽|亚特兰大|迈阿密|华盛顿|\bUS(?:[-_ ]?\d+(?:[-_ ]?[A-Za-z]{1,2})?)?\b|United States|UnitedStates|UNITED STATES|USA|America|AMERICA|JFK|EWR|IAD|ATL|ORD|MIA|NYC|LAX|SFO|SEA|DFW|SJC|🇺🇸|日本|川日|东京|大阪|泉日|埼玉|沪日|深日|(?<!尼|-)日|\bJP(?:[-_ ]?\d+(?:[-_ ]?[A-Za-z]{1,2})?)?\b|Japan|JAPAN|JPN|NRT|HND|KIX|TYO|OSA|🇯🇵|关西|Kansai|KANSAI|新加坡|坡|狮城|\bSG(?:[-_ ]?\d+(?:[-_ ]?[A-Za-z]{1,2})?)?\b|Singapore|SINGAPORE|SIN|🇸🇬|台|新北|彰化|\bTW(?:[-_ ]?\d+(?:[-_ ]?[A-Za-z]{1,2})?)?\b|Taiwan|TAIWAN|TWN|TPE|ROC|🇹🇼|\bKR(?:[-_ ]?\d+(?:[-_ ]?[A-Za-z]{1,2})?)?\b|Korea|KOREA|KOR|首尔|韩|韓|春川|Chuncheon|ICN|🇰🇷|加拿大|\bCA(?:[-_ ]?\d+(?:[-_ ]?[A-Za-z]{1,2})?)?\b|Canada|CANADA|CAN|渥太华|温哥华|卡尔加里|蒙特利尔|Montreal|YVR|YYZ|YUL|🇨🇦|英国|Britain|United Kingdom|UNITED KINGDOM|England|伦敦|曼彻斯特|Manchester|\bUK(?:[-_ ]?\d+(?:[-_ ]?[A-Za-z]{1,2})?)?\b|GBR|LHR|MAN|🇬🇧|法国|\bFR(?:[-_ ]?\d+(?:[-_ ]?[A-Za-z]{1,2})?)?\b|France|FRANCE|FRA|巴黎|马赛|Marseille|CDG|MRS|🇫🇷|德国|Germany|GERMANY|\bDE(?:[-_ ]?\d+(?:[-_ ]?[A-Za-z]{1,2})?)?\b|DEU|柏林|法兰克福|慕尼黑|Munich|MUC|🇩🇪|荷兰|Netherlands|NETHERLANDS|\bNL(?:[-_ ]?\d+(?:[-_ ]?[A-Za-z]{1,2})?)?\b|NLD|阿姆斯特丹|AMS|🇳🇱|土耳其|Turkey|TURKEY|Türkiye|\bTR(?:[-_ ]?\d+(?:[-_ ]?[A-Za-z]{1,2})?)?\b|TUR|IST|ANK|🇹🇷)).*)`
+// 不属于以上任何地区的节点（英国、德国、土耳其……）统一进「其他」
+var OTHER_REGION = { name: '其他', icon: ICON_BASE + 'Global.svg' }
 
-var FILTER_JUNK = String.raw`(?i)(群|返利|循环|官网|客服|网站|网址|获取|订阅|流量|到期|机场|下次|版本|官址|过期|已用|联系|邮箱|工单|贩卖|通知|倒卖|防止|国内|地址|电报|频道|无法|说明|提示|访问|支持|教程|关注|更新|作者|加入|超时|收藏|优惠|福利|邀请|好友|失联|选择|剩余|公益|发布|DIZTNA|通路|登录|定时|渠道|牢记|永久|余额|阁下|本站|刷新|导航|建议|重置|以下|过滤|⚠️|@|t\.me\/\+|\bexpire\b|\bhttps?:\/\/|\.com|\btraffic\b)`
+// 垃圾节点（公告 / 到期 / 剩余流量 / 官网地址等）关键词
+// 已去掉容易误杀正常节点的词：国内（国内中转）、支持（支持GPT）、公益、选择、以下、通路、地址、@
+var FILTER_JUNK_BODY = String.raw`群|返利|循环|官网|客服|网站|网址|获取|订阅|流量|到期|机场|下次|版本|官址|过期|已用|联系|邮箱|工单|贩卖|通知|倒卖|防止|电报|频道|无法|说明|提示|访问|教程|关注|更新|作者|加入|超时|收藏|优惠|福利|邀请|好友|失联|剩余|发布|DIZTNA|登录|定时|渠道|牢记|永久|余额|阁下|本站|刷新|导航|建议|重置|过滤|⚠️|t\.me\/\+|\bexpire\b|\bhttps?:\/\/|\.com|\btraffic\b`
+var FILTER_JUNK = '(?i)(?:' + FILTER_JUNK_BODY + ')'
 
 var ENABLE_JUNK_FILTER = true
 
@@ -60,16 +89,18 @@ var DIRECT_PROXIES = [
   { name: '🇨🇳 直连 | 仅IPv6', type: 'direct', 'ip-version': 'ipv6' }
 ]
 
-// 自动类分组要排除的节点名关键词（注入的直连伪节点名字都含「直连」）
-var DIRECT_NODE_MARK = '直连'
+// 精确匹配上面注入的直连伪节点；不再用宽泛的「直连」，以免误排除机场的「香港直连-01」这类真节点
+var DIRECT_NODE_FILTER = String.raw`^🇨🇳 直连 \|`
 
 var CUSTOM_GROUP = '自定义'
 var CUSTOM_DIRECT_IPS = []
 var CUSTOM_DIRECT_DOMAINS = []
 
-// 广告拦截白名单：被 anti-AD / category-ads 误伤的域名填这里（裸域名，按后缀匹配直连放行）
+// 广告拦截白名单：被 anti-AD / category-ads 误伤的域名填这里（裸域名，按后缀匹配）
+// 命中后只是「跳过广告拦截」，随后继续按正常规则分流：国内域名照样直连，海外域名照样走代理
 // 例：'example.com'
 var AD_WHITELIST_DOMAINS = []
+var AD_SUB_RULE_NAME = 'adblock'
 
 // 应用专项拦截规则：排在所有规则最前面（在 cn 直连规则之前，否则会被直连先放行）
 // 新增某个 App 的专项拦截时往这个数组里加，格式与 RULES 相同
@@ -89,118 +120,107 @@ var APP_AD_RULES = [
   'AND,((PROCESS-NAME,com.phoenix.read),(OR,((DOMAIN-KEYWORD,pangolin),(DOMAIN-SUFFIX,pglstatp-toutiao.com),(DOMAIN-SUFFIX,pglstatp-toutiao-b.com),(DOMAIN-KEYWORD,-ad-sign.byteimg.com),(DOMAIN,zlink.ugsdk.cn)))),REJECT'
 ]
 
-var SELECT_BASE = {
-  type: 'select',
-  interval: 600,
+// ------------------------------------------------------------
+// 代理分组
+// ------------------------------------------------------------
+
+// 只有 url-test / load-balance 用得上的健康检查参数（select 组不再携带）
+var HEALTH_CHECK = {
+  url: TEST_URL,
+  interval: 300,
   timeout: 3000,
   'max-failed-times': 3,
-  'empty-fallback': 'REJECT',
-  url: TEST_URL,
   lazy: true
 }
 
 var MEMBERS_BASE = ['手动选择', '自动选择', '负载均衡']
-var MEMBERS_REGIONS = ['香港', '日本', '美国', '新加坡', '台湾']
 
 var SERVICE_GROUPS = [
-  { name: 'FCM', icon: 'Fcm.svg', direct: true },
-  { name: 'YouTube', icon: 'YouTube.svg' },
-  { name: 'Google', icon: 'Google.svg' },
-  { name: 'AI', icon: 'OpenAI.svg' },
-  { name: 'GitHub', icon: 'GitHub.svg' },
-  { name: 'Microsoft', icon: 'Microsoft.svg', direct: true },
-  { name: 'Apple', icon: 'Apple.svg', direct: true },
-  { name: 'Telegram', icon: 'Telegram.svg' },
-  { name: 'Steam', icon: 'Steam.svg', direct: true },
-  { name: 'TikTok', icon: 'TikTok.svg' },
-  { name: 'Twitter', icon: 'Twitter.svg' },
-  { name: 'Meta', icon: 'Meta.svg' },
-  { name: 'Line', icon: 'Line.svg' },
-  { name: 'Netflix', icon: 'Netflix.svg' },
-  { name: 'Emby', icon: 'Emby.svg', direct: true },
-  { name: 'PikPak', icon: 'PikPak.svg', direct: true },
-  { name: 'Spotify', icon: 'Spotify.svg', direct: true },
-  { name: 'Crypto', icon: 'Bitcoin.svg' },
-  { name: 'PayPal', icon: 'PayPal.svg' },
-  { name: 'Patreon', icon: 'Patreon.svg' },
-  { name: 'EHentai', icon: 'EHentai.svg', direct: true }
+  { name: 'FCM', icon: ICON_BASE + 'Fcm.svg', direct: true },
+  { name: 'YouTube', icon: ICON_BASE + 'YouTube.svg' },
+  { name: 'Google', icon: ICON_BASE + 'Google.svg' },
+  { name: 'AI', icon: ICON_BASE + 'OpenAI.svg' },
+  { name: 'GitHub', icon: ICON_BASE + 'GitHub.svg' },
+  { name: 'Microsoft', icon: ICON_BASE + 'Microsoft.svg', direct: true },
+  { name: 'Apple', icon: ICON_BASE + 'Apple.svg', direct: true },
+  { name: 'Telegram', icon: ICON_BASE + 'Telegram.svg' },
+  { name: 'Discord', icon: OASIS_ICON + 'Communication/Discord/Discord.png' },
+  { name: 'Steam', icon: ICON_BASE + 'Steam.svg', direct: true },
+  { name: 'TikTok', icon: ICON_BASE + 'TikTok.svg' },
+  { name: 'Twitter', icon: ICON_BASE + 'Twitter.svg' },
+  { name: 'Meta', icon: ICON_BASE + 'Meta.svg' },
+  { name: 'Line', icon: ICON_BASE + 'Line.svg' },
+  { name: 'Netflix', icon: ICON_BASE + 'Netflix.svg' },
+  { name: 'Emby', icon: ICON_BASE + 'Emby.svg', direct: true },
+  { name: 'PikPak', icon: ICON_BASE + 'PikPak.svg', direct: true },
+  { name: 'Spotify', icon: ICON_BASE + 'Spotify.svg', direct: true },
+  { name: 'Crypto', icon: ICON_BASE + 'Bitcoin.svg' },
+  { name: 'PayPal', icon: ICON_BASE + 'PayPal.svg' },
+  { name: 'Patreon', icon: ICON_BASE + 'Patreon.svg' },
+  { name: 'EHentai', icon: ICON_BASE + 'EHentai.svg', direct: true }
 ]
 
-var MAIN_REGIONS = [
-  { name: '香港', filter: FILTER_HK, icon: 'HongKong.svg' },
-  { name: '日本', filter: FILTER_JP, icon: 'Japan.svg' },
-  { name: '美国', filter: FILTER_US, icon: 'America.svg' },
-  { name: '新加坡', filter: FILTER_SG, icon: 'Singapore.svg' },
-  { name: '台湾', filter: FILTER_TW, icon: 'Taiwan.svg' }
-]
-
-var COUNTRY_GROUPS = [
-  { name: '香港节点', filter: NODE_FILTER_HK, icon: OASIS_ICON + 'Country/HongKong/HongKong.png' },
-  { name: '美国节点', filter: NODE_FILTER_US, icon: OASIS_ICON + 'Country/US/US.png' },
-  { name: '日本节点', filter: NODE_FILTER_JP, icon: OASIS_ICON + 'Country/Japan/Japan.png' },
-  { name: '新加坡节点', filter: NODE_FILTER_SG, icon: OASIS_ICON + 'Country/Singapore/Singapore.png' },
-  { name: '台湾节点', filter: NODE_FILTER_TW, icon: OASIS_ICON + 'Country/CN-Taiwan/CN-Taiwan.png' },
-  { name: '韩国节点', filter: NODE_FILTER_KR, icon: OASIS_ICON + 'Country/Korea/Korea.png' },
-  { name: '加拿大节点', filter: NODE_FILTER_CA, icon: OASIS_ICON + 'Country/Canada/Canada.png' },
-  { name: '英国节点', filter: NODE_FILTER_UK, icon: OASIS_ICON + 'Country/UK/UK.png' },
-  { name: '法国节点', filter: NODE_FILTER_FR, icon: OASIS_ICON + 'System/Proxy/Proxy.png' },
-  { name: '德国节点', filter: NODE_FILTER_DE, icon: OASIS_ICON + 'Country/Germany/Germany.png' },
-  { name: '荷兰节点', filter: NODE_FILTER_NL, icon: OASIS_ICON + 'Country/Netherlands/Netherlands.png' },
-  { name: '土耳其节点', filter: NODE_FILTER_TR, icon: OASIS_ICON + 'Country/Turkey/Turkey.png' },
-  { name: '其他地区', filter: NODE_FILTER_OTHER, icon: OASIS_ICON + 'System/Final/Final.png' }
-]
-
-function makeSelect(name, proxies, extra) {
-  var group = {}
-  for (var k in SELECT_BASE) group[k] = SELECT_BASE[k]
-  group.name = name
-  group.proxies = proxies || []
-  if (extra) for (var e in extra) group[e] = extra[e]
-  return group
+function copyInto(target, source) {
+  if (source) for (var k in source) target[k] = source[k]
+  return target
 }
 
-function includeSources(providerNames, extra) {
+function clone(obj) {
+  return JSON.parse(JSON.stringify(obj))
+}
+
+function caseless(pattern) {
+  return '(?i)(?:' + pattern + ')'
+}
+
+function makeGroup(name, type, extra) {
+  var group = { name: name, type: type, 'empty-fallback': 'REJECT' }
+  if (type !== 'select') copyInto(group, HEALTH_CHECK)
+  return copyInto(group, extra)
+}
+
+// 节点来源：订阅内联节点 + 全部 proxy-providers
+function nodeSources(providerNames, extra) {
   var out = { 'include-all-proxies': true }
   if (providerNames && providerNames.length > 0) out.use = providerNames.slice(0)
-  if (extra) for (var k in extra) out[k] = extra[k]
-  return out
+  return copyInto(out, extra)
 }
 
-function makeUrlTest(name, filter, icon, providerNames, extra) {
-  var base = includeSources(providerNames, extra)
-  if (filter) base.filter = filter
-  var group = makeSelect(name, [], base)
-  group.type = 'url-test'
-  group.tolerance = 50
-  group.hidden = true
-  if (icon) group.icon = icon
-  return group
+function regionNames() {
+  var names = []
+  for (var i = 0; i < REGIONS.length; i++) names.push(REGIONS[i].name)
+  names.push(OTHER_REGION.name)
+  return names
+}
+
+function otherRegionExclude() {
+  var parts = []
+  for (var i = 0; i < REGIONS.length; i++) parts.push(REGIONS[i].pattern)
+  return caseless(parts.join('|')) + '|' + DIRECT_NODE_FILTER
 }
 
 function buildProxyGroups(providerNames) {
   var groups = []
+  var regions = regionNames()
   var i
-  var j
-  var c
 
-  groups.push(makeSelect('手动选择', [], includeSources(providerNames, {
+  groups.push(makeGroup('手动选择', 'select', nodeSources(providerNames, {
+    'exclude-filter': DIRECT_NODE_FILTER,
     icon: ICON_BASE + 'Static.svg'
   })))
 
-  // 自动选择 / 负载均衡：排除注入的直连伪节点，否则测速可能选出直连（苹果测速页国内有 CDN，直连延迟反而低）
-  groups.push(makeSelect('自动选择', [], includeSources(providerNames, {
-    type: 'url-test',
+  // 自动选择 / 负载均衡：排除注入的直连伪节点，否则测速可能选出直连
+  groups.push(makeGroup('自动选择', 'url-test', nodeSources(providerNames, {
     tolerance: 50,
     hidden: true,
-    'exclude-filter': DIRECT_NODE_MARK,
+    'exclude-filter': DIRECT_NODE_FILTER,
     icon: ICON_BASE + 'Auto.svg'
   })))
 
-  groups.push(makeSelect('负载均衡', [], includeSources(providerNames, {
-    type: 'load-balance',
+  groups.push(makeGroup('负载均衡', 'load-balance', nodeSources(providerNames, {
     strategy: 'sticky-sessions',
     hidden: true,
-    'exclude-filter': DIRECT_NODE_MARK,
+    'exclude-filter': DIRECT_NODE_FILTER,
     icon: ICON_BASE + 'RoundRobin.svg'
   })))
 
@@ -208,68 +228,71 @@ function buildProxyGroups(providerNames) {
     var svc = SERVICE_GROUPS[i]
     var members = MEMBERS_BASE.slice(0)
     if (svc.direct) members.push('直连')
-    for (j = 0; j < MEMBERS_REGIONS.length; j++) members.push(MEMBERS_REGIONS[j])
-
-    var extra = { icon: ICON_BASE + svc.icon }
+    members = members.concat(regions)
+    var extra = { proxies: members, icon: svc.icon }
     if (svc.selected) extra['default-selected'] = svc.selected
-    groups.push(makeSelect(svc.name, members, extra))
+    groups.push(makeGroup(svc.name, 'select', extra))
   }
 
-  groups.push(makeSelect('AdBlock', ['REJECT', 'DIRECT', 'REJECT-DROP', 'PASS'], {
+  groups.push(makeGroup('AdBlock', 'select', {
+    proxies: ['REJECT', 'DIRECT', 'REJECT-DROP', 'PASS'],
     icon: ICON_BASE + 'AdBlock.svg'
   }))
 
-  groups.push(makeSelect('漏网之鱼', ['手动选择', '直连'], {
+  groups.push(makeGroup('漏网之鱼', 'select', {
+    proxies: MEMBERS_BASE.concat(['直连'], regions),
     icon: ICON_BASE + 'Stack.svg'
   }))
 
-  groups.push(makeSelect('直连', [
-    '🇨🇳 直连 | 双栈',
-    '🇨🇳 直连 | IPv4优先',
-    '🇨🇳 直连 | IPv6优先',
-    '🇨🇳 直连 | 仅IPv4',
-    '🇨🇳 直连 | 仅IPv6'
-  ], { icon: ICON_BASE + 'China.svg' }))
+  var directMembers = []
+  for (i = 0; i < DIRECT_PROXIES.length; i++) directMembers.push(DIRECT_PROXIES[i].name)
+  groups.push(makeGroup('直连', 'select', {
+    proxies: directMembers,
+    icon: ICON_BASE + 'China.svg'
+  }))
 
-  groups.push(makeSelect(CUSTOM_GROUP, [
-    '直连',
-    '手动选择',
-    '自动选择',
-    '负载均衡',
-    '香港',
-    '日本',
-    '美国',
-    '新加坡',
-    '台湾'
-  ], { icon: ICON_BASE + 'Proxy.svg', 'default-selected': '直连' }))
+  groups.push(makeGroup(CUSTOM_GROUP, 'select', {
+    proxies: ['直连'].concat(MEMBERS_BASE, regions),
+    icon: ICON_BASE + 'Proxy.svg'
+  }))
 
-  for (i = 0; i < MAIN_REGIONS.length; i++) {
-    var region = MAIN_REGIONS[i]
-    groups.push(makeSelect(region.name, [region.name + '-自动选择'], includeSources(providerNames, {
-      filter: region.filter,
-      icon: ICON_BASE + region.icon
+  // 地区组：select（含该地区自动测速子组 + 该地区全部节点）+ 隐藏的 url-test 子组
+  for (i = 0; i < REGIONS.length; i++) {
+    var region = REGIONS[i]
+    var filter = caseless(region.pattern)
+    groups.push(makeGroup(region.name, 'select', nodeSources(providerNames, {
+      proxies: [region.name + '-自动选择'],
+      filter: filter,
+      icon: region.icon
     })))
-    groups.push(makeUrlTest(region.name + '-自动选择', region.filter, ICON_BASE + 'Auto.svg', providerNames))
+    groups.push(makeGroup(region.name + '-自动选择', 'url-test', nodeSources(providerNames, {
+      filter: filter,
+      tolerance: 50,
+      hidden: true,
+      icon: ICON_BASE + 'Auto.svg'
+    })))
   }
 
-  for (c = 0; c < COUNTRY_GROUPS.length; c++) {
-    var country = COUNTRY_GROUPS[c]
-    var countryGroup = includeSources(providerNames, {
-      name: country.name,
-      type: 'url-test',
-      filter: country.filter,
-      'exclude-filter': DIRECT_NODE_MARK,
-      url: 'https://www.gstatic.com/generate_204',
-      interval: 300,
-      tolerance: 50,
-      icon: country.icon
-    })
-    countryGroup.proxies = []
-    groups.push(countryGroup)
-  }
+  // 「其他」：排除全部已知地区与直连伪节点，剩下的就是它的
+  var otherExclude = otherRegionExclude()
+  groups.push(makeGroup(OTHER_REGION.name, 'select', nodeSources(providerNames, {
+    proxies: [OTHER_REGION.name + '-自动选择'],
+    'exclude-filter': otherExclude,
+    icon: OTHER_REGION.icon
+  })))
+  groups.push(makeGroup(OTHER_REGION.name + '-自动选择', 'url-test', nodeSources(providerNames, {
+    'exclude-filter': otherExclude,
+    tolerance: 50,
+    hidden: true,
+    icon: ICON_BASE + 'Auto.svg'
+  })))
 
   return groups
 }
+
+// ------------------------------------------------------------
+// 规则集
+// ------------------------------------------------------------
 
 var BETT_PROVIDERS = [
   ['private', 'domain', 'private'],
@@ -292,6 +315,7 @@ var BETT_PROVIDERS = [
   ['apple_ip', 'ipcidr', 'apple'],
   ['telegram', 'domain', 'telegram'],
   ['telegram_ip', 'ipcidr', 'telegram'],
+  ['discord', 'domain', 'discord'],
   ['steam', 'domain', 'steam'],
   ['steam_ip', 'ipcidr', 'steam'],
   ['tiktok', 'domain', 'tiktok'],
@@ -356,26 +380,24 @@ RULE_PROVIDERS.emos = {
   'path-in-bundle': 'geo/geosite/category-emby.mrs'
 }
 
-RULE_PROVIDERS.cn_additional = {
+// anti-AD：中文区广告/跟踪域名大表（privacy-protection-tools 维护），补 category-ads 对国内 App 覆盖不足
+// 用官方编译好的 mihomo mrs 二进制（比几万行 yaml 加载快、省内存），走 jsdmirror（已在规则首行直连）
+// 误伤时把域名填进 AD_WHITELIST_DOMAINS
+RULE_PROVIDERS.anti_ad = {
   type: 'http',
   format: 'mrs',
   interval: 86400,
   behavior: 'domain',
-  url: 'https://static-file-global.353355.xyz/rules/cn-additional-list.mrs',
-  path: './ruleset/cn_additional.mrs',
-  'path-in-bundle': 'geo/geosite/cn.mrs'
+  url: 'https://cdn.jsdmirror.com/gh/privacy-protection-tools/anti-ad.github.io@master/docs/mihomo.mrs',
+  path: './ruleset/anti_ad.mrs'
 }
 
-// anti-AD：中文区广告/跟踪域名大表（privacy-protection-tools 维护），补 category-ads 对国内 App 覆盖不足
-// 官方 clash.yaml 格式，任何 mihomo 版本可用；误伤时把域名填进 AD_WHITELIST_DOMAINS
-RULE_PROVIDERS.anti_ad = {
-  type: 'http',
-  format: 'yaml',
-  interval: 86400,
-  behavior: 'domain',
-  url: 'https://anti-ad.net/clash.yaml',
-  path: './ruleset/anti_ad.yaml'
-}
+// ------------------------------------------------------------
+// DNS / 嗅探 / hosts
+// ------------------------------------------------------------
+
+// 国内加密 DNS：国内域名、直连出站的二次解析都用它，拿到的是国内 CDN 地址
+var CN_DNS = ['https://223.5.5.5/dns-query#DIRECT', 'https://1.12.12.12/dns-query#DIRECT']
 
 var DNS = {
   enable: true,
@@ -421,17 +443,39 @@ var DNS = {
     'tls://223.5.5.5#DIRECT',
     'https://doh.pub/dns-query#DIRECT'
   ],
+  // 海外 DoH 挂「自动选择」而不是「手动选择」：手动选中的节点挂了时不至于连带全部海外解析失败
   nameserver: [
-    'https://cloudflare-dns.com/dns-query#手动选择',
-    'https://dns.google/dns-query#手动选择'
+    'https://cloudflare-dns.com/dns-query#自动选择',
+    'https://dns.google/dns-query#自动选择'
   ],
+  // 顺序即优先级：douyin 必须排在 cn 前面
   'nameserver-policy': {
     'rule-set:private': 'system',
-    'rule-set:douyin': ['system', '180.184.1.1', '180.184.2.2'],
-    'rule-set:cn': ['223.5.5.5#DIRECT', '119.29.29.29#DIRECT']
+    'rule-set:douyin': ['system', '180.184.1.1#DIRECT', '180.184.2.2#DIRECT'],
+    'rule-set:geolocation-cn': CN_DNS,
+    'rule-set:cn': CN_DNS,
+    'rule-set:apple_cn': CN_DNS,
+    'rule-set:microsoft_cn': CN_DNS,
+    'rule-set:games_cn': CN_DNS,
+    'rule-set:nvidia_cn': CN_DNS
   },
-  'direct-nameserver': ['223.5.5.5#DIRECT', '119.29.29.29#DIRECT'],
+  'direct-nameserver': CN_DNS,
   'direct-nameserver-follow-policy': true
+}
+
+// 域名嗅探：TUN 模式下应用直接连 IP 时（如 Discord 语音、部分游戏/App）仍能识别域名走对分流
+// override-destination 关闭：嗅探结果只用于规则匹配，不改写实际连接目标，兼容性最好
+var SNIFFER = {
+  enable: true,
+  'force-dns-mapping': true,
+  'parse-pure-ip': true,
+  'override-destination': false,
+  sniff: {
+    HTTP: { ports: [80, '8080-8880'] },
+    TLS: { ports: [443, 8443] },
+    QUIC: { ports: [443, 8443] }
+  },
+  'skip-domain': ['Mijia Cloud', '+.push.apple.com']
 }
 
 var HOSTS = {
@@ -439,11 +483,16 @@ var HOSTS = {
   'cloudflare-dns.com': ['1.1.1.1', '1.0.0.1'],
   'dns.google': ['8.8.8.8', '8.8.4.4'],
   'services.googleapis.cn': 'services.googleapis.com',
-  '+.mcdn.bilivideo.com': ['0.0.0.0'],
-  '+.mcdn.bilivideo.cn': ['0.0.0.0'],
-  '+.edge.mountaintoys.cn': ['0.0.0.0'],
-  '+.h2.smtcdns.net': ['0.0.0.0']
+  // B 站 PCDN 屏蔽：同时给 IPv6 黑洞，否则开了 IPv6 依然会连上 PCDN
+  '+.mcdn.bilivideo.com': ['0.0.0.0', '::'],
+  '+.mcdn.bilivideo.cn': ['0.0.0.0', '::'],
+  '+.edge.mountaintoys.cn': ['0.0.0.0', '::'],
+  '+.h2.smtcdns.net': ['0.0.0.0', '::']
 }
+
+// ------------------------------------------------------------
+// 规则
+// ------------------------------------------------------------
 
 function buildCustomRules() {
   var rules = []
@@ -463,85 +512,117 @@ function buildCustomRules() {
   return rules
 }
 
-function buildAdWhitelistRules() {
-  var rules = []
+// 广告拦截：
+// - 白名单为空：直接两条 RULE-SET（连接面板里看得最清楚）
+// - 白名单非空：整体放进 sub-rules，白名单域名命中 PASS → 跳出子规则继续往下按正常分流走
+var AD_RULES = [
+  'RULE-SET,anti_ad,AdBlock',
+  'RULE-SET,category-ads,AdBlock'
+]
+
+function buildAdBlock() {
+  var whitelist = []
   for (var i = 0; i < AD_WHITELIST_DOMAINS.length; i++) {
-    var d = AD_WHITELIST_DOMAINS[i]
-    if (!d) continue
-    rules.push('DOMAIN-SUFFIX,' + d + ',直连')
+    if (AD_WHITELIST_DOMAINS[i]) whitelist.push('DOMAIN-SUFFIX,' + AD_WHITELIST_DOMAINS[i] + ',PASS')
   }
-  return rules
+  if (whitelist.length === 0) return { rules: AD_RULES.slice(0), subRules: null }
+  return {
+    rules: ['SUB-RULE,(OR,((NETWORK,TCP),(NETWORK,UDP))),' + AD_SUB_RULE_NAME],
+    subRules: whitelist.concat(AD_RULES)
+  }
 }
 
-var RULES = [
-  'DOMAIN,cdn.jsdmirror.com,直连',
-  'RULE-SET,private,直连',
-  // 广告规则集前置：国内 App 的广告域名大多在 cn 域名表内，放在 cn 直连之前才拦得住
-  // 若出现误伤（某 App 功能异常），把对应域名填进 AD_WHITELIST_DOMAINS 即可放行
-  'RULE-SET,anti_ad,AdBlock',
-  'RULE-SET,category-ads,AdBlock',
-  'RULE-SET,geolocation-cn,直连',
-  'RULE-SET,cn,直连',
-  'RULE-SET,games_cn,直连',
-  'RULE-SET,nvidia_cn,直连',
-  'RULE-SET,apple_cn,直连',
-  'RULE-SET,microsoft_cn,直连',
-  'DOMAIN,fsend.cn,直连',
-  'DOMAIN,international-gfe.download.nvidia.com,直连',
-  'DOMAIN-SUFFIX,ctaiot.com,直连',
-  // 'AND,((NETWORK,UDP),(DST-PORT,443),(NOT,((OR,((RULE-SET,cn_additional),(RULE-SET,cn_ip,no-resolve)))))),REJECT',
-  'RULE-SET,googlefcm,FCM',
-  'RULE-SET,youtube,YouTube',
-  'RULE-SET,google,Google',
-  'RULE-SET,google_ip,Google,no-resolve',
-  'RULE-SET,ai,AI',
-  'RULE-SET,github,GitHub',
-  'RULE-SET,microsoft,Microsoft',
-  'RULE-SET,microsoft_ip,Microsoft,no-resolve',
-  'RULE-SET,apple,Apple',
-  'RULE-SET,apple_ip,Apple,no-resolve',
-  'RULE-SET,telegram,Telegram',
-  'RULE-SET,telegram_ip,Telegram,no-resolve',
-  'RULE-SET,steam,Steam',
-  'RULE-SET,steam_ip,Steam,no-resolve',
-  'RULE-SET,tiktok,TikTok',
-  'RULE-SET,tiktok_ip,TikTok,no-resolve',
-  'RULE-SET,twitter,Twitter',
-  'RULE-SET,twitter_ip,Twitter,no-resolve',
-  'RULE-SET,meta,Meta',
-  'RULE-SET,facebook_ip,Meta,no-resolve',
-  'RULE-SET,line,Line',
-  'RULE-SET,netflix,Netflix',
-  'RULE-SET,netflix_ip,Netflix,no-resolve',
-  'RULE-SET,emby,Emby',
-  'RULE-SET,emos,Emby',
-  'DOMAIN-SUFFIX,mb3admin.com,Emby',
-  'DOMAIN-SUFFIX,nubebelle.com,Emby',
-  'DOMAIN-KEYWORD,emby,Emby',
-  'PROCESS-NAME,com.mb.android,Emby',
-  'PROCESS-NAME,tv.emby.embyatv,Emby',
-  'PROCESS-NAME,com.hush.yamby,Emby',
-  'PROCESS-NAME,com.jellycine.app,Emby',
-  'PROCESS-NAME,com.mountains.hills,Emby',
-  'PROCESS-NAME,RodelPlayer.App.exe,Emby',
-  'PROCESS-NAME,com.feifeiduck.capyplayer,Emby',
-  'RULE-SET,pikpak,PikPak',
-  'RULE-SET,spotify,Spotify',
-  'RULE-SET,spotify_ip,Spotify,no-resolve',
-  'RULE-SET,cryptocurrency,Crypto',
-  'RULE-SET,paypal,PayPal',
-  'RULE-SET,patreon,Patreon',
-  'RULE-SET,ehentai,EHentai',
-  'RULE-SET,geolocation-!cn,手动选择',
-  'RULE-SET,cn_ip,直连',
-  'RULE-SET,private_ip,直连',
-  'MATCH,漏网之鱼'
-]
+function buildMainRules(adRules) {
+  return [
+    'DOMAIN,cdn.jsdmirror.com,直连',
+    'RULE-SET,private,直连',
+    // 局域网 IP 提前判定，no-resolve：访问 192.168.x.x 不必空跑后面几十条规则
+    'RULE-SET,private_ip,直连,no-resolve'
+  ].concat(
+    // 广告规则集前置：国内 App 的广告域名大多在 cn 域名表内，放在 cn 直连之前才拦得住
+    adRules,
+    [
+      'RULE-SET,geolocation-cn,直连',
+      'RULE-SET,cn,直连',
+      'RULE-SET,games_cn,直连',
+      'RULE-SET,nvidia_cn,直连',
+      'RULE-SET,apple_cn,直连',
+      'RULE-SET,microsoft_cn,直连',
+      'DOMAIN,fsend.cn,直连',
+      'DOMAIN,international-gfe.download.nvidia.com,直连',
+      'DOMAIN-SUFFIX,ctaiot.com,直连',
+      'RULE-SET,googlefcm,FCM',
+      'RULE-SET,youtube,YouTube',
+      'RULE-SET,google,Google',
+      'RULE-SET,google_ip,Google,no-resolve',
+      'RULE-SET,ai,AI',
+      'RULE-SET,github,GitHub',
+      'RULE-SET,microsoft,Microsoft',
+      'RULE-SET,microsoft_ip,Microsoft,no-resolve',
+      'RULE-SET,apple,Apple',
+      'RULE-SET,apple_ip,Apple,no-resolve',
+      'RULE-SET,telegram,Telegram',
+      'RULE-SET,telegram_ip,Telegram,no-resolve',
+      // Discord：域名规则集 + 进程兜底（语音走 UDP 直连 IP，没有域名，只能靠进程识别；进程规则需 TUN 或本机系统代理）
+      'RULE-SET,discord,Discord',
+      'PROCESS-NAME,Discord.exe,Discord',
+      'PROCESS-NAME,DiscordPTB.exe,Discord',
+      'PROCESS-NAME,DiscordCanary.exe,Discord',
+      'PROCESS-NAME,com.discord,Discord',
+      'RULE-SET,steam,Steam',
+      'RULE-SET,steam_ip,Steam,no-resolve',
+      'RULE-SET,tiktok,TikTok',
+      'RULE-SET,tiktok_ip,TikTok,no-resolve',
+      'RULE-SET,twitter,Twitter',
+      'RULE-SET,twitter_ip,Twitter,no-resolve',
+      'RULE-SET,meta,Meta',
+      'RULE-SET,facebook_ip,Meta,no-resolve',
+      'RULE-SET,line,Line',
+      'RULE-SET,netflix,Netflix',
+      'RULE-SET,netflix_ip,Netflix,no-resolve',
+      'RULE-SET,emby,Emby',
+      'RULE-SET,emos,Emby',
+      'DOMAIN-SUFFIX,mb3admin.com,Emby',
+      'DOMAIN-SUFFIX,nubebelle.com,Emby',
+      'DOMAIN-KEYWORD,emby,Emby',
+      'PROCESS-NAME,com.mb.android,Emby',
+      'PROCESS-NAME,tv.emby.embyatv,Emby',
+      'PROCESS-NAME,com.hush.yamby,Emby',
+      'PROCESS-NAME,com.jellycine.app,Emby',
+      'PROCESS-NAME,com.mountains.hills,Emby',
+      'PROCESS-NAME,RodelPlayer.App.exe,Emby',
+      'PROCESS-NAME,com.feifeiduck.capyplayer,Emby',
+      'RULE-SET,pikpak,PikPak',
+      'RULE-SET,spotify,Spotify',
+      'RULE-SET,spotify_ip,Spotify,no-resolve',
+      'RULE-SET,cryptocurrency,Crypto',
+      'RULE-SET,paypal,PayPal',
+      'RULE-SET,patreon,Patreon',
+      'RULE-SET,ehentai,EHentai',
+      'RULE-SET,geolocation-!cn,手动选择',
+      'RULE-SET,cn_ip,直连',
+      'MATCH,漏网之鱼'
+    ]
+  )
+}
+
+// ------------------------------------------------------------
+// 入口
+// ------------------------------------------------------------
 
 function applyDefaults(target, defaults) {
   for (var key in defaults) {
     if (target[key] === undefined || target[key] === null) target[key] = defaults[key]
   }
+}
+
+// 订阅里直接写在 proxies 的节点也要过滤垃圾节点（之前只过滤了 proxy-providers）
+function filterJunkProxies(config) {
+  if (!ENABLE_JUNK_FILTER || !Array.isArray(config.proxies)) return
+  var junk = new RegExp(FILTER_JUNK_BODY, 'i')
+  config.proxies = config.proxies.filter(function (p) {
+    return !(p && typeof p.name === 'string' && junk.test(p.name))
+  })
 }
 
 function mergeDirectProxies(config) {
@@ -553,12 +634,7 @@ function mergeDirectProxies(config) {
     if (p && p.name) existing[p.name] = true
   }
   for (i = 0; i < DIRECT_PROXIES.length; i++) {
-    var d = DIRECT_PROXIES[i]
-    if (!existing[d.name]) {
-      var copy = {}
-      for (var k in d) copy[k] = d[k]
-      config.proxies.push(copy)
-    }
+    if (!existing[DIRECT_PROXIES[i].name]) config.proxies.push(clone(DIRECT_PROXIES[i]))
   }
 }
 
@@ -581,22 +657,35 @@ function main(config, profileName) {
 
   applyDefaults(config, BASE_SETTINGS)
 
+  filterJunkProxies(config)
+
   mergeDirectProxies(config)
 
   sanitizeProviders(config['proxy-providers'])
 
   config['proxy-groups'] = buildProxyGroups(Object.keys(config['proxy-providers'] || {}))
 
-  config['rule-providers'] = Object.assign({}, config['rule-providers'] || {}, RULE_PROVIDERS)
+  config['rule-providers'] = Object.assign({}, config['rule-providers'] || {}, clone(RULE_PROVIDERS))
 
-  config.dns = DNS
+  config.dns = clone(DNS)
+
+  config.sniffer = clone(SNIFFER)
 
   config.hosts = Object.assign({}, config.hosts || {}, HOSTS)
 
   config.profile = Object.assign({ 'store-selected': true, 'store-fake-ip': true }, config.profile || {})
 
-  // 规则顺序：广告白名单（放行）→ 应用专项拦截 → 自定义规则 → 主规则表
-  config.rules = buildAdWhitelistRules().concat(APP_AD_RULES, buildCustomRules(), RULES)
+  // 订阅自带的 sub-rules 会引用已被替换掉的分组，一律重建
+  var ad = buildAdBlock()
+  if (ad.subRules) {
+    config['sub-rules'] = {}
+    config['sub-rules'][AD_SUB_RULE_NAME] = ad.subRules
+  } else {
+    delete config['sub-rules']
+  }
+
+  // 规则顺序：应用专项拦截 → 自定义规则 → 主规则表（内含广告拦截 / 白名单）
+  config.rules = APP_AD_RULES.concat(buildCustomRules(), buildMainRules(ad.rules))
 
   return config
 }
