@@ -554,9 +554,10 @@ function buildMainRules(adRules) {
       'DOMAIN-SUFFIX,ctaiot.com,直连',
       'RULE-SET,googlefcm,FCM',
       'RULE-SET,youtube,YouTube',
+      // AI 规则集排在 google/github/microsoft/twitter/meta 之前，避免反重力、Gemini、AI Studio 等 Google AI 域名被 Google 组提前截胡
+      'RULE-SET,ai,AI',
       'RULE-SET,google,Google',
       'RULE-SET,google_ip,Google,no-resolve',
-      'RULE-SET,ai,AI',
       'RULE-SET,github,GitHub',
       'RULE-SET,microsoft,Microsoft',
       'RULE-SET,microsoft_ip,Microsoft,no-resolve',

@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## 2026-12-01 (2) — AI 规则集前移至 Google 之前
+
+- 将 `RULE-SET,ai,AI` 移到 `RULE-SET,google,Google` 之前：此前 `category-ai-!cn`（`ai.mrs`）里的反重力（`antigravity.*` / `daily-cloudcode-pa.googleapis.com` / `aicode.googleapis.com`）、Gemini、AI Studio 等 Google 系 AI 域名会被 `Google` 分组提前命中，调整后统一归入 `AI` 分组管理
+
 ## 2026-12-01 (hotfix) — 修复节点与策略组重名导致内核启动失败、垃圾过滤误杀及链式代理兼容
 
 - **修复内核启动失败（`proxy group 韩国: the duplicate name`）**：Mihomo 中 `proxies` 与 `proxy-groups` 共用命名空间，订阅中若存在直接叫「韩国」等与策略组/内置策略同名的节点会导致解析崩溃。新增 `dedupeProxyNames()`，自动将冲突节点重命名为 `原名 [节点]`（仍匹配对应地区正则）并处理订阅内重名节点，同时同步修正 `dialer-proxy` 引用
