@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 2026-12-06 — 新增 LinuxDo 分组
+
+- 新增 `LinuxDo` 服务分组（成员：手动选择 / 自动选择 / 负载均衡 + 全部地区组，不含直连，与 GitHub 组同一模式）
+- 规则新增 `DOMAIN-SUFFIX,linux.do,LinuxDo`，位置在 `private_ip` 之后、`cn` / `geolocation-cn` 直连规则之前——linux.do 域名可能被国内规则集收录，放在后面会被直连先命中、分组形同虚设
+- 背景：linux.do 国内直连常被 Cloudflare 拦截，独立成组后可单独为它挑节点，不影响其他国内站点直连
+- 图标：现有图标库无 linux.do / 论坛专用图标，暂借 `Global.svg`，仅影响显示
+- 验证：`node --check` 通过；以模拟订阅运行 `main()` 实测——LinuxDo 组生成正常，规则序第 7 条（在 `RULE-SET,cn` 之前），反重力两条 REJECT 仍居首两条
+
 ## 2026-12-01 (2) — AI 规则集前移至 Google 之前
 
 - 将 `RULE-SET,ai,AI` 移到 `RULE-SET,google,Google` 之前：此前 `category-ai-!cn`（`ai.mrs`）里的反重力（`antigravity.*` / `daily-cloudcode-pa.googleapis.com` / `aicode.googleapis.com`）、Gemini、AI Studio 等 Google 系 AI 域名会被 `Google` 分组提前命中，调整后统一归入 `AI` 分组管理

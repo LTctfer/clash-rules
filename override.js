@@ -1,6 +1,9 @@
 // ============================================================
 // Mihomo 覆写脚本（自维护仓库 clash-rules）
-// 版本：2026-12-01
+// 版本：2026-12-06
+// 本版改动（对比 2026-12-01）：
+//   1. 新增 LinuxDo 分组：DOMAIN-SUFFIX,linux.do 前置于 cn 规则集之前单独分流
+//      （linux.do 在国内直连常被 Cloudflare 拦截，独立成组方便切换节点）
 // 本版改动（对比 2026-11-25）：
 //   1. DNS：国内规则集（geolocation-cn / apple_cn / microsoft_cn / games_cn / nvidia_cn）
 //      统一走国内加密 DNS，不再被海外 DoH 解析到海外 CDN；海外 DoH 改挂「自动选择」
@@ -142,6 +145,7 @@ var SERVICE_GROUPS = [
   { name: 'Google', icon: ICON_BASE + 'Google.svg' },
   { name: 'AI', icon: ICON_BASE + 'OpenAI.svg' },
   { name: 'GitHub', icon: ICON_BASE + 'GitHub.svg' },
+  { name: 'LinuxDo', icon: ICON_BASE + 'Global.svg' },
   { name: 'Microsoft', icon: ICON_BASE + 'Microsoft.svg', direct: true },
   { name: 'Apple', icon: ICON_BASE + 'Apple.svg', direct: true },
   { name: 'Telegram', icon: ICON_BASE + 'Telegram.svg' },
@@ -538,7 +542,9 @@ function buildMainRules(adRules) {
     'DOMAIN,cdn.jsdmirror.com,直连',
     'RULE-SET,private,直连',
     // 局域网 IP 提前判定，no-resolve：访问 192.168.x.x 不必空跑后面几十条规则
-    'RULE-SET,private_ip,直连,no-resolve'
+    'RULE-SET,private_ip,直连,no-resolve',
+    // linux.do 独立分流：必须排在 cn / geolocation-cn 之前，否则会被直连规则先命中
+    'DOMAIN-SUFFIX,linux.do,LinuxDo'
   ].concat(
     // 广告规则集前置：国内 App 的广告域名大多在 cn 域名表内，放在 cn 直连之前才拦得住
     adRules,
