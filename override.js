@@ -152,8 +152,9 @@ var MEMBERS_BASE = ['手动选择', '自动选择', '负载均衡']
 // 留空则完全不启用，行为与之前一致。
 // ------------------------------------------------------------
 var YAOWAN_SUB_URL = ''
-var CHAIN_FRONT_US = '美国洛杉矶-1|联通优化' // 美国家宽的前置（主订阅的美国节点）
-var CHAIN_FRONT_ASIA = '2x专线-香港-1' // 港/台/马家宽的前置（主订阅的香港专线）
+// 前置不写死单个节点，而是建 url-test 组在主订阅同地区节点里自动挑最快的
+var CHAIN_FRONT_US_FILTER = '美国|洛杉矶|凤凰城|圣克拉拉' // 美国家宽的前置候选（主订阅美国节点）
+var CHAIN_FRONT_ASIA_FILTER = '2x专线-香港' // 港/台/马家宽的前置候选（主订阅香港专线）
 
 var SERVICE_GROUPS = [
   { name: 'FCM', icon: ICON_BASE + 'Fcm.svg', direct: true },
@@ -248,7 +249,22 @@ function buildProxyGroups(providerNames, chainActive) {
   })))
 
   // 干净出口：药丸云家宽经三毛专线链式落地，账号类流量专用
+  // 前置组：url-test 在主订阅同地区节点里自动挑最快的做链式前置
   if (chainActive) {
+    groups.push(makeGroup('链式前置-美国', 'url-test', nodeSources(providerNames, {
+      filter: caseless(CHAIN_FRONT_US_FILTER),
+      'exclude-filter': '\\[药丸\\]',
+      tolerance: 50,
+      hidden: true,
+      icon: ICON_BASE + 'Auto.svg'
+    })))
+    groups.push(makeGroup('链式前置-亚洲', 'url-test', nodeSources(providerNames, {
+      filter: caseless(CHAIN_FRONT_ASIA_FILTER),
+      'exclude-filter': '\\[药丸\\]',
+      tolerance: 50,
+      hidden: true,
+      icon: ICON_BASE + 'Auto.svg'
+    })))
     groups.push(makeGroup('干净出口', 'select', {
       use: ['yaowan-us', 'yaowan-asia'],
       icon: ICON_BASE + 'Global.svg'
@@ -818,7 +834,8 @@ function injectChainProviders(config) {
   var i
   for (i = 0; i < proxies.length; i++) {
     var name = proxies[i].name || ''
-    if (name === CHAIN_FRONT_US || name === CHAIN_FRONT_ASIA) hasFront = true
+    // 主订阅（三毛）特征：专线 / 高速下载节点
+    if (name.indexOf('专线') !== -1 || name.indexOf('高速下载') !== -1) hasFront = true
     if (name.indexOf('真家宽') !== -1) return false
   }
   if (!hasFront) return false
@@ -833,7 +850,7 @@ function injectChainProviders(config) {
     filter: '美国.*家宽',
     'exclude-filter': 'HY2|不稳定',
     'health-check': healthCheck,
-    override: { 'additional-prefix': '[药丸] ', 'dialer-proxy': CHAIN_FRONT_US }
+    override: { 'additional-prefix': '[药丸] ', 'dialer-proxy': '链式前置-美国' }
   }
   config['proxy-providers']['yaowan-asia'] = {
     type: 'http',
@@ -843,7 +860,7 @@ function injectChainProviders(config) {
     filter: '(香港|台湾|马来西亚).*家宽',
     'exclude-filter': 'HY2|不稳定',
     'health-check': healthCheck,
-    override: { 'additional-prefix': '[药丸] ', 'dialer-proxy': CHAIN_FRONT_ASIA }
+    override: { 'additional-prefix': '[药丸] ', 'dialer-proxy': '链式前置-亚洲' }
   }
   return true
 }
