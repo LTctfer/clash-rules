@@ -1,6 +1,10 @@
 // ============================================================
 // Mihomo 覆写脚本（自维护仓库 clash-rules）
-// 版本：2026-12-06
+// 版本：2026-12-10
+// 本版改动（对比 2026-12-06）：
+//   1. 新增可选「链式落地」：把药丸云订阅作为 proxy-provider 挂进主配置（三毛），
+//      其家宽节点经三毛专线前置（dialer-proxy）落地，新增「干净出口」组，
+//      Google / AI 组默认走干净出口；需在本地填 YAOWAN_SUB_URL 才启用（见脚本内说明）
 // 本版改动（对比 2026-12-01）：
 //   1. 新增 LinuxDo 分组：DOMAIN-SUFFIX,linux.do 前置于 cn 规则集之前单独分流
 //      （linux.do 在国内直连常被 Cloudflare 拦截，独立成组方便切换节点）
@@ -139,11 +143,23 @@ var HEALTH_CHECK = {
 
 var MEMBERS_BASE = ['手动选择', '自动选择', '负载均衡']
 
+// ------------------------------------------------------------
+// 链式落地（可选）：主配置（三毛）+ 药丸云家宽落地
+// 原理：把药丸云订阅作为 proxy-provider 挂进主配置，其家宽节点
+// 经三毛专线节点前置（dialer-proxy）落地，兼顾速度与干净出口 IP。
+// 用法：在 FlClash 里打开本脚本，把药丸云订阅链接填到下面引号里。
+// 注意：链接只存在本地设备，更新脚本后需重新填写；切勿提交到公开仓库。
+// 留空则完全不启用，行为与之前一致。
+// ------------------------------------------------------------
+var YAOWAN_SUB_URL = ''
+var CHAIN_FRONT_US = '美国洛杉矶-1|联通优化' // 美国家宽的前置（主订阅的美国节点）
+var CHAIN_FRONT_ASIA = '2x专线-香港-1' // 港/台/马家宽的前置（主订阅的香港专线）
+
 var SERVICE_GROUPS = [
   { name: 'FCM', icon: ICON_BASE + 'Fcm.svg', direct: true },
   { name: 'YouTube', icon: ICON_BASE + 'YouTube.svg' },
-  { name: 'Google', icon: ICON_BASE + 'Google.svg' },
-  { name: 'AI', icon: ICON_BASE + 'OpenAI.svg' },
+  { name: 'Google', icon: ICON_BASE + 'Google.svg', clean: true },
+  { name: 'AI', icon: ICON_BASE + 'OpenAI.svg', clean: true },
   { name: 'GitHub', icon: ICON_BASE + 'GitHub.svg' },
   { name: 'LinuxDo', icon: ICON_BASE + 'Global.svg' },
   { name: 'Microsoft', icon: ICON_BASE + 'Microsoft.svg', direct: true },
@@ -204,10 +220,12 @@ function otherRegionExclude() {
   return caseless(parts.join('|')) + '|' + DIRECT_NODE_FILTER
 }
 
-function buildProxyGroups(providerNames) {
+function buildProxyGroups(providerNames, chainActive) {
   var groups = []
   var regions = regionNames()
   var i
+  // 链式落地节点不进自动池，避免日常流量误走家宽（慢且耗流量）
+  var autoExclude = chainActive ? DIRECT_NODE_FILTER + '|\\[药丸\\]' : DIRECT_NODE_FILTER
 
   groups.push(makeGroup('手动选择', 'select', nodeSources(providerNames, {
     'exclude-filter': DIRECT_NODE_FILTER,
@@ -218,22 +236,32 @@ function buildProxyGroups(providerNames) {
   groups.push(makeGroup('自动选择', 'url-test', nodeSources(providerNames, {
     tolerance: 50,
     hidden: true,
-    'exclude-filter': DIRECT_NODE_FILTER,
+    'exclude-filter': autoExclude,
     icon: ICON_BASE + 'Auto.svg'
   })))
 
   groups.push(makeGroup('负载均衡', 'load-balance', nodeSources(providerNames, {
     strategy: 'sticky-sessions',
     hidden: true,
-    'exclude-filter': DIRECT_NODE_FILTER,
+    'exclude-filter': autoExclude,
     icon: ICON_BASE + 'RoundRobin.svg'
   })))
+
+  // 干净出口：药丸云家宽经三毛专线链式落地，账号类流量专用
+  if (chainActive) {
+    groups.push(makeGroup('干净出口', 'select', {
+      use: ['yaowan-us', 'yaowan-asia'],
+      icon: ICON_BASE + 'Global.svg'
+    }))
+  }
 
   for (i = 0; i < SERVICE_GROUPS.length; i++) {
     var svc = SERVICE_GROUPS[i]
     var members = MEMBERS_BASE.slice(0)
     if (svc.direct) members.push('直连')
     members = members.concat(regions)
+    // Google / AI 默认走干净出口（家宽落地），可在面板里手动切回
+    if (chainActive && svc.clean) members = ['干净出口'].concat(members)
     var extra = { proxies: members, icon: svc.icon }
     if (svc.selected) extra['default-selected'] = svc.selected
     groups.push(makeGroup(svc.name, 'select', extra))
@@ -780,6 +808,46 @@ function sanitizeProviders(providers) {
   }
 }
 
+// 链式落地：把药丸云订阅挂为 provider，家宽节点经主订阅专线前置
+// 守卫：未填链接不启用；主配置须含前置节点（三毛）；
+// 若当前配置本身就是药丸云（含真家宽节点）则跳过，避免重复挂载
+function injectChainProviders(config) {
+  if (!YAOWAN_SUB_URL) return false
+  var proxies = Array.isArray(config.proxies) ? config.proxies : []
+  var hasFront = false
+  var i
+  for (i = 0; i < proxies.length; i++) {
+    var name = proxies[i].name || ''
+    if (name === CHAIN_FRONT_US || name === CHAIN_FRONT_ASIA) hasFront = true
+    if (name.indexOf('真家宽') !== -1) return false
+  }
+  if (!hasFront) return false
+
+  config['proxy-providers'] = config['proxy-providers'] || {}
+  var healthCheck = { enable: true, url: TEST_URL, interval: 300 }
+  config['proxy-providers']['yaowan-us'] = {
+    type: 'http',
+    url: YAOWAN_SUB_URL,
+    path: './providers/yaowan-us.yaml',
+    interval: 86400,
+    filter: '美国.*家宽',
+    'exclude-filter': 'HY2|不稳定',
+    'health-check': healthCheck,
+    override: { 'additional-prefix': '[药丸] ', 'dialer-proxy': CHAIN_FRONT_US }
+  }
+  config['proxy-providers']['yaowan-asia'] = {
+    type: 'http',
+    url: YAOWAN_SUB_URL,
+    path: './providers/yaowan-asia.yaml',
+    interval: 86400,
+    filter: '(香港|台湾|马来西亚).*家宽',
+    'exclude-filter': 'HY2|不稳定',
+    'health-check': healthCheck,
+    override: { 'additional-prefix': '[药丸] ', 'dialer-proxy': CHAIN_FRONT_ASIA }
+  }
+  return true
+}
+
 function main(config, profileName) {
   config = config || {}
   var origGroups = Array.isArray(config['proxy-groups']) ? config['proxy-groups'] : []
@@ -788,9 +856,11 @@ function main(config, profileName) {
 
   filterJunkProxies(config)
 
+  var chainActive = injectChainProviders(config)
+
   sanitizeProviders(config['proxy-providers'])
 
-  var newGroups = buildProxyGroups(Object.keys(config['proxy-providers'] || {}))
+  var newGroups = buildProxyGroups(Object.keys(config['proxy-providers'] || {}), chainActive)
 
   // 预留策略组名、内置策略名和直连伪节点名，防止订阅节点与其重名导致内核启动失败
   var reserved = {}
