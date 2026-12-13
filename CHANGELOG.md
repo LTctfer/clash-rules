@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## 2026-12-13 (3) — 修复 empty-fallback 指向组导致 FlClash 报错
+
+- 用户实测报错 `empty fallback proxy '链式前置-香港' not found`：FlClash 内核的 empty-fallback 只能指向节点、不能指向策略组（本地 Mihomo v1.19.13 `-t` 未检出此问题）
+- 移除台湾/新加坡前置组的组兜底，恢复默认 REJECT；三毛有台湾、新加坡节点，前置组实际非空，不受影响
+- 静态版 flclash-static.yaml 同步修复
+
 ## 2026-12-13 (2) — 脚本版链式改同地区前置 + LinuxDo 增加干净出口
 
 - 用户决定继续用覆写脚本版（静态版保留在仓库作备选）；脚本链式落地由「美国 + 亚洲（香港专线统一前置）」改为同地区前置：药丸美国/香港/台湾家宽分别经主订阅美国/香港/台湾节点前置，马来西亚家宽经新加坡节点前置，台湾/新加坡前置组 empty-fallback 兜底香港前置；provider 拆为 yaowan-us / yaowan-hk / yaowan-tw / yaowan-my

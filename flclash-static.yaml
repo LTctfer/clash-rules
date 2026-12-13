@@ -11,7 +11,7 @@
 #
 # 链式落地（同地区前置）：
 #   药丸美国家宽 ← 三毛美国节点前置；药丸香港家宽 ← 三毛香港节点前置
-#   药丸台湾家宽 ← 三毛台湾节点前置（无台湾节点时兜底香港前置）
+#   药丸台湾家宽 ← 三毛台湾节点前置
 #   药丸马来西亚家宽 ← 三毛新加坡节点前置（三毛无马来西亚，就近用新加坡）
 #   Google / AI 默认走「干净出口」，其他流量走三毛原速
 #
@@ -305,7 +305,7 @@ proxy-groups:
   icon: https://cdn.jsdmirror.com/gh/AIsouler/MyClash@main/Icons/svg/Auto.svg
 - name: 链式前置-台湾
   type: url-test
-  empty-fallback: 链式前置-香港
+  empty-fallback: REJECT
   url: https://www.gstatic.com/generate_204
   interval: 300
   timeout: 3000
@@ -321,7 +321,7 @@ proxy-groups:
   icon: https://cdn.jsdmirror.com/gh/AIsouler/MyClash@main/Icons/svg/Auto.svg
 - name: 链式前置-新加坡
   type: url-test
-  empty-fallback: 链式前置-香港
+  empty-fallback: REJECT
   url: https://www.gstatic.com/generate_204
   interval: 300
   timeout: 3000

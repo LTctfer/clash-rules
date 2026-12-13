@@ -158,12 +158,12 @@ var MEMBERS_BASE = ['手动选择', '自动选择', '负载均衡']
 var YAOWAN_SUB_URL = ''
 // 同地区链式：药丸某地区家宽经主订阅同地区节点前置落地（马来西亚无同地区前置，就近用新加坡）
 // front 为前置候选过滤（主订阅节点名），landing 为药丸落地节点过滤
-// fallback：前置组无节点时的兜底组（台湾/新加坡前置缺失时退回香港前置）
+// 注意：empty-fallback 只能指向节点不能指向组（FlClash 内核会报 not found），前置组为空时靠默认 REJECT
 var CHAIN_REGIONS = [
   { key: 'us', label: '美国', landing: '美国.*家宽', front: '美国|洛杉矶|凤凰城|圣克拉拉' },
   { key: 'hk', label: '香港', landing: '香港.*家宽', front: '香港' },
-  { key: 'tw', label: '台湾', landing: '台湾.*家宽', front: '台湾|台北', fallback: '链式前置-香港' },
-  { key: 'my', label: '新加坡', landing: '马来西亚.*家宽', front: '新加坡', fallback: '链式前置-香港' }
+  { key: 'tw', label: '台湾', landing: '台湾.*家宽', front: '台湾|台北' },
+  { key: 'my', label: '新加坡', landing: '马来西亚.*家宽', front: '新加坡' }
 ]
 
 var SERVICE_GROUPS = [
@@ -272,7 +272,6 @@ function buildProxyGroups(providerNames, chainActive) {
         hidden: true,
         icon: ICON_BASE + 'Auto.svg'
       }
-      if (cr.fallback) frontExtra['empty-fallback'] = cr.fallback
       groups.push(makeGroup('链式前置-' + cr.label, 'url-test', nodeSources(providerNames, frontExtra)))
     }
     groups.push(makeGroup('干净出口', 'select', {
