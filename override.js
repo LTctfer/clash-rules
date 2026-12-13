@@ -1,6 +1,10 @@
 // ============================================================
 // Mihomo 覆写脚本（自维护仓库 clash-rules）
-// 版本：2026-12-10
+// 版本：2026-12-13
+// 本版改动（对比 2026-12-10）：
+//   1. 链式落地改为同地区前置：药丸美国/香港/台湾家宽分别经主订阅美国/香港/台湾
+//      节点前置，马来西亚家宽经新加坡节点前置（台湾/新加坡前置缺失时兜底香港前置）
+//   2. LinuxDo 分组增加「干净出口」并默认走它（与 Google / AI 一致）
 // 本版改动（对比 2026-12-06）：
 //   1. 新增可选「链式落地」：把药丸云订阅作为 proxy-provider 挂进主配置（三毛），
 //      其家宽节点经三毛专线前置（dialer-proxy）落地，新增「干净出口」组，
@@ -152,9 +156,15 @@ var MEMBERS_BASE = ['手动选择', '自动选择', '负载均衡']
 // 留空则完全不启用，行为与之前一致。
 // ------------------------------------------------------------
 var YAOWAN_SUB_URL = ''
-// 前置不写死单个节点，而是建 url-test 组在主订阅同地区节点里自动挑最快的
-var CHAIN_FRONT_US_FILTER = '美国|洛杉矶|凤凰城|圣克拉拉' // 美国家宽的前置候选（主订阅美国节点）
-var CHAIN_FRONT_ASIA_FILTER = '2x专线-香港' // 港/台/马家宽的前置候选（主订阅香港专线）
+// 同地区链式：药丸某地区家宽经主订阅同地区节点前置落地（马来西亚无同地区前置，就近用新加坡）
+// front 为前置候选过滤（主订阅节点名），landing 为药丸落地节点过滤
+// fallback：前置组无节点时的兜底组（台湾/新加坡前置缺失时退回香港前置）
+var CHAIN_REGIONS = [
+  { key: 'us', label: '美国', landing: '美国.*家宽', front: '美国|洛杉矶|凤凰城|圣克拉拉' },
+  { key: 'hk', label: '香港', landing: '香港.*家宽', front: '香港' },
+  { key: 'tw', label: '台湾', landing: '台湾.*家宽', front: '台湾|台北', fallback: '链式前置-香港' },
+  { key: 'my', label: '新加坡', landing: '马来西亚.*家宽', front: '新加坡', fallback: '链式前置-香港' }
+]
 
 var SERVICE_GROUPS = [
   { name: 'FCM', icon: ICON_BASE + 'Fcm.svg', direct: true },
@@ -162,7 +172,7 @@ var SERVICE_GROUPS = [
   { name: 'Google', icon: ICON_BASE + 'Google.svg', clean: true },
   { name: 'AI', icon: ICON_BASE + 'OpenAI.svg', clean: true },
   { name: 'GitHub', icon: ICON_BASE + 'GitHub.svg' },
-  { name: 'LinuxDo', icon: ICON_BASE + 'Global.svg' },
+  { name: 'LinuxDo', icon: ICON_BASE + 'Global.svg', clean: true },
   { name: 'Microsoft', icon: ICON_BASE + 'Microsoft.svg', direct: true },
   { name: 'Apple', icon: ICON_BASE + 'Apple.svg', direct: true },
   { name: 'Telegram', icon: ICON_BASE + 'Telegram.svg' },
@@ -248,25 +258,25 @@ function buildProxyGroups(providerNames, chainActive) {
     icon: ICON_BASE + 'RoundRobin.svg'
   })))
 
-  // 干净出口：药丸云家宽经三毛专线链式落地，账号类流量专用
+  // 干净出口：药丸云家宽经三毛同地区节点链式落地，账号类流量专用
   // 前置组：url-test 在主订阅同地区节点里自动挑最快的做链式前置
   if (chainActive) {
-    groups.push(makeGroup('链式前置-美国', 'url-test', nodeSources(providerNames, {
-      filter: caseless(CHAIN_FRONT_US_FILTER),
-      'exclude-filter': '\\[药丸\\]',
-      tolerance: 50,
-      hidden: true,
-      icon: ICON_BASE + 'Auto.svg'
-    })))
-    groups.push(makeGroup('链式前置-亚洲', 'url-test', nodeSources(providerNames, {
-      filter: caseless(CHAIN_FRONT_ASIA_FILTER),
-      'exclude-filter': '\\[药丸\\]',
-      tolerance: 50,
-      hidden: true,
-      icon: ICON_BASE + 'Auto.svg'
-    })))
+    var chainProviders = []
+    for (i = 0; i < CHAIN_REGIONS.length; i++) {
+      var cr = CHAIN_REGIONS[i]
+      chainProviders.push('yaowan-' + cr.key)
+      var frontExtra = {
+        filter: caseless(cr.front),
+        'exclude-filter': '\\[药丸\\]',
+        tolerance: 50,
+        hidden: true,
+        icon: ICON_BASE + 'Auto.svg'
+      }
+      if (cr.fallback) frontExtra['empty-fallback'] = cr.fallback
+      groups.push(makeGroup('链式前置-' + cr.label, 'url-test', nodeSources(providerNames, frontExtra)))
+    }
     groups.push(makeGroup('干净出口', 'select', {
-      use: ['yaowan-us', 'yaowan-asia'],
+      use: chainProviders,
       icon: ICON_BASE + 'Global.svg'
     }))
   }
@@ -276,7 +286,7 @@ function buildProxyGroups(providerNames, chainActive) {
     var members = MEMBERS_BASE.slice(0)
     if (svc.direct) members.push('直连')
     members = members.concat(regions)
-    // Google / AI 默认走干净出口（家宽落地），可在面板里手动切回
+    // Google / AI / LinuxDo 默认走干净出口（家宽落地），可在面板里手动切回
     if (chainActive && svc.clean) members = ['干净出口'].concat(members)
     var extra = { proxies: members, icon: svc.icon }
     if (svc.selected) extra['default-selected'] = svc.selected
@@ -842,25 +852,18 @@ function injectChainProviders(config) {
 
   config['proxy-providers'] = config['proxy-providers'] || {}
   var healthCheck = { enable: true, url: TEST_URL, interval: 300 }
-  config['proxy-providers']['yaowan-us'] = {
-    type: 'http',
-    url: YAOWAN_SUB_URL,
-    path: './providers/yaowan-us.yaml',
-    interval: 86400,
-    filter: '美国.*家宽',
-    'exclude-filter': 'HY2|不稳定',
-    'health-check': healthCheck,
-    override: { 'additional-prefix': '[药丸] ', 'dialer-proxy': '链式前置-美国' }
-  }
-  config['proxy-providers']['yaowan-asia'] = {
-    type: 'http',
-    url: YAOWAN_SUB_URL,
-    path: './providers/yaowan-asia.yaml',
-    interval: 86400,
-    filter: '(香港|台湾|马来西亚).*家宽',
-    'exclude-filter': 'HY2|不稳定',
-    'health-check': healthCheck,
-    override: { 'additional-prefix': '[药丸] ', 'dialer-proxy': '链式前置-亚洲' }
+  for (i = 0; i < CHAIN_REGIONS.length; i++) {
+    var cr = CHAIN_REGIONS[i]
+    config['proxy-providers']['yaowan-' + cr.key] = {
+      type: 'http',
+      url: YAOWAN_SUB_URL,
+      path: './providers/yaowan-' + cr.key + '.yaml',
+      interval: 86400,
+      filter: cr.landing,
+      'exclude-filter': 'HY2|不稳定',
+      'health-check': healthCheck,
+      override: { 'additional-prefix': '[药丸] ', 'dialer-proxy': '链式前置-' + cr.label }
+    }
   }
   return true
 }

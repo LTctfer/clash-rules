@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 2026-12-13 (2) — 脚本版链式改同地区前置 + LinuxDo 增加干净出口
+
+- 用户决定继续用覆写脚本版（静态版保留在仓库作备选）；脚本链式落地由「美国 + 亚洲（香港专线统一前置）」改为同地区前置：药丸美国/香港/台湾家宽分别经主订阅美国/香港/台湾节点前置，马来西亚家宽经新加坡节点前置，台湾/新加坡前置组 empty-fallback 兜底香港前置；provider 拆为 yaowan-us / yaowan-hk / yaowan-tw / yaowan-my
+- LinuxDo 分组标记 clean，成员首位为「干净出口」并默认走它（与 Google / AI 一致）
+- 验证：node --check 通过；Node 模拟断言（四 provider、四前置组、干净出口 use、LinuxDo/Google/AI 默认、反重力 REJECT 置顶）通过；生成配置经 Mihomo v1.19.13 内核 `-t` 校验通过
+- 注意：更新脚本后需重新填写 YAOWAN_SUB_URL（FlClash 脚本无自动更新，手动重新导入才会覆盖）
+
 ## 2026-12-13 — 新增静态配置版 flclash-static.yaml（方案二）
 
 - 背景：FlClash 每订阅只能绑一个脚本，脚本版每次手动更新都会冲掉本地填的药丸云链接；静态版把三毛与药丸云都作为 proxy-provider 写进本地配置文件，规则走远程 rule-provider 自动更新，链接只填一次、永不被覆盖
