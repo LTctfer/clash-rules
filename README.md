@@ -40,7 +40,7 @@
 - 垃圾节点过滤同时作用于 proxy-providers 与订阅内联节点
 - DNS：全部国内规则集走国内加密 DNS；海外 DoH 挂「自动选择」；带 sniffer
 - Discord 独立分组：规则集 + 进程兜底（语音 UDP 只能靠进程识别）
-- FCM 不再默认直连（国内直连 mtalk.google.com 不通），改为默认走手动选择，直连保留为可选项
+- FCM 默认直连（mtalk.google.com 国内可直连，走代理长连接易失败/本地拒绝），googlefcm 走国内 DNS 解析，DNS 关闭 IPv6 防 GMS 解析到不可达 IPv6
 
 ## 已知取舍
 

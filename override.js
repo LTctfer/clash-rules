@@ -167,7 +167,7 @@ var CHAIN_REGIONS = [
 ]
 
 var SERVICE_GROUPS = [
-  { name: 'FCM', icon: ICON_BASE + 'Fcm.svg', direct: true },
+  { name: 'FCM', icon: ICON_BASE + 'Fcm.svg', direct: true, selected: '直连' },
   { name: 'YouTube', icon: ICON_BASE + 'YouTube.svg' },
   { name: 'Google', icon: ICON_BASE + 'Google.svg', clean: true },
   { name: 'AI', icon: ICON_BASE + 'OpenAI.svg', clean: true },
@@ -459,7 +459,7 @@ var CN_DNS = ['https://223.5.5.5/dns-query#DIRECT', 'https://1.12.12.12/dns-quer
 
 var DNS = {
   enable: true,
-  ipv6: true,
+  ipv6: false,
   'use-hosts': true,
   'cache-algorithm': 'arc',
   'use-system-hosts': true,
@@ -510,6 +510,7 @@ var DNS = {
   'nameserver-policy': {
     'rule-set:private': 'system',
     'rule-set:douyin': ['system', '180.184.1.1#DIRECT', '180.184.2.2#DIRECT'],
+    'rule-set:googlefcm': CN_DNS,
     'rule-set:geolocation-cn': CN_DNS,
     'rule-set:cn': CN_DNS,
     'rule-set:apple_cn': CN_DNS,
