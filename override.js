@@ -163,7 +163,10 @@ var CHAIN_REGIONS = [
   { key: 'us', label: '美国', landing: '美国.*家宽', front: '美国|洛杉矶|凤凰城|圣克拉拉' },
   { key: 'hk', label: '香港', landing: '香港.*家宽', front: '香港' },
   { key: 'tw', label: '台湾', landing: '台湾.*家宽', front: '台湾|台北' },
-  { key: 'my', label: '新加坡', landing: '马来西亚.*家宽', front: '新加坡' }
+  { key: 'my', label: '新加坡', landing: '马来西亚.*家宽', front: '新加坡' },
+  { key: 'jp', label: '日本', landing: '日本.*家宽', front: '日本|东京|大阪' },
+  { key: 'sg', label: '新加坡家宽', landing: '新加坡.*家宽', front: '新加坡' },
+  { key: 'kr', label: '韩国', landing: '韩国.*家宽', front: '韩国|首尔' }
 ]
 
 var SERVICE_GROUPS = [
